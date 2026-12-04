@@ -226,6 +226,57 @@ def init_db():
                      "WHERE merchant_oid IS NOT NULL")
         if "share_token" not in columns:
             conn.execute("ALTER TABLE scans ADD COLUMN share_token TEXT")
+        # v10.0 Bastion: iki adımlı doğrulama (TOTP) ve şirket çalışma alanları
+        user_columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
+        for col, ddl in (("totp_secret", "TEXT"), ("totp_enabled", "INTEGER NOT NULL DEFAULT 0"),
+                         ("totp_last_step", "INTEGER NOT NULL DEFAULT 0")):
+            if col not in user_columns:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
+        target_columns = {row["name"] for row in conn.execute("PRAGMA table_info(targets)")}
+        if "org_id" not in target_columns:
+            conn.execute("ALTER TABLE targets ADD COLUMN org_id INTEGER")
+        conn.executescript('''
+            CREATE TABLE IF NOT EXISTS totp_recovery (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                code_hash  TEXT NOT NULL,
+                used_at    TEXT
+            );
+            CREATE TABLE IF NOT EXISTS twofa_pending (
+                token_hash TEXT PRIMARY KEY,
+                user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                remember   INTEGER NOT NULL DEFAULT 1,
+                method     TEXT NOT NULL DEFAULT '',
+                attempts   INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS orgs (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                name        TEXT NOT NULL,
+                owner_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                require_2fa INTEGER NOT NULL DEFAULT 0,
+                created_at  TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS org_members (
+                org_id     INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+                user_id    INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+                role       TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (org_id, user_id)
+            );
+            CREATE TABLE IF NOT EXISTS org_invites (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                org_id      INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+                email       TEXT NOT NULL COLLATE NOCASE,
+                role        TEXT NOT NULL,
+                token_hash  TEXT NOT NULL UNIQUE,
+                invited_by  INTEGER,
+                created_at  TEXT NOT NULL,
+                expires_at  TEXT NOT NULL,
+                accepted_at TEXT
+            );
+        ''')
 
 
 def save_scan(report, user_id=None):

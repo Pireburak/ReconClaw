@@ -35,8 +35,8 @@
         error('');
         $('verifyButton').disabled = true;
         try {
-            await post('/auth/email/verify', body);
-            window.location.href = '/';
+            const result = await post('/auth/email/verify', body);
+            window.location.href = result.two_factor_required ? '/iki-adim' : '/';
         } catch (err) {
             error(err.message);
             $('verifyButton').disabled = false;

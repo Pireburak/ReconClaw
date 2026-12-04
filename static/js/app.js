@@ -961,6 +961,7 @@ function renderTargets(t) {
                     ${x.verified_at && x.method !== "file" ? '<span class="muted small">alt alan adları dahil</span>' : ""}
                     <span class="actions" style="margin-left:auto">
                         ${x.verified_at ? "" : `<button type="button" class="btn sm primary" data-verify="${x.id}">DOĞRULA</button>`}
+                        ${x.verified_at && t.org_share ? `<button type="button" class="btn sm" data-share="${x.id}" data-shared="${x.org_id ? 1 : 0}">${x.org_id ? "PAYLAŞIMI KALDIR" : "ŞİRKETLE PAYLAŞ"}</button>` : ""}
                         <button type="button" class="btn sm danger" data-untarget="${x.id}">SİL</button>
                     </span>
                 </div>
@@ -1183,6 +1184,8 @@ async function loadSettings() {
         $("revokeToken").disabled = !me.has_api_token;
         applySubscription(me.subscription);
         renderMyAudit(await api("/api/me/audit?limit=12"));
+        loadTwoFactor();
+        loadOrg();
     } catch (err) {
         toast(err.message, "err");
     }
@@ -1402,6 +1405,16 @@ document.getElementById("allowedTargets")?.addEventListener("click", (e) => {
     setTimeout(() => { const f = $("target"); if (f) { f.value = chip.dataset.testtarget; f.focus(); } }, 60);
 });
 $("targetList").addEventListener("click", async (e) => {
+    const share = e.target.closest("[data-share]");
+    if (share) {
+        try {
+            const on = share.dataset.shared !== "1";
+            await api(`/api/targets/${share.dataset.share}/share`, { method: "POST", body: { share: on } });
+            toast(on ? "Hedef şirketle paylaşıldı; tarama yetkili ekip üyeleri artık tarayabilir." : "Hedef şirket paylaşımından çıkarıldı.");
+            renderTargets(await api("/api/targets"));
+        } catch (err) { toast(err.message, "err"); }
+        return;
+    }
     const v = e.target.closest("[data-verify]");
     const d = e.target.closest("[data-untarget]");
     try {
@@ -1514,6 +1527,184 @@ $("deleteAccount").addEventListener("click", async () => {
     try {
         await api("/api/me", { method: "DELETE", body: { confirm_email: email } });
         window.location.href = "/login";
+    } catch (err) { toast(err.message, "err"); }
+});
+
+// ------------------------------------------------------------------ v10.0 iki adımlı doğrulama
+function recoveryList(codes) {
+    return `<div class="recovery-codes"><b>Kurtarma kodlarınız</b>
+        <p class="muted small">Telefonunuzu kaybederseniz bu kodlarla giriş yaparsınız. Her kod <b>bir kez</b> kullanılır ve <b>yalnızca şimdi</b> gösterilir. Güvenli bir yere kaydedin.</p>
+        <pre id="recoveryCodes">${codes.map(esc).join("\n")}</pre>
+        <div class="actions"><button type="button" class="btn sm" data-2fa="copy">KOPYALA</button>
+        <button type="button" class="btn sm" data-2fa="download">İNDİR (.txt)</button>
+        <button type="button" class="btn sm primary" data-2fa="done">KAYDETTİM</button></div></div>`;
+}
+
+function renderTwoFactor(st) {
+    const box = $("twoFactorBox");
+    if (st.enabled) {
+        box.innerHTML = `<div class="row-between"><span><span class="badge risk-low">AÇIK</span>
+            <span class="muted small">Kalan kurtarma kodu: ${st.recovery_left}</span></span></div>
+            <label class="field" style="margin-top:10px"><span>Uygulamadaki güncel kod (işlem onayı için)</span>
+            <input type="text" id="twoFactorConfirm" inputmode="numeric" autocomplete="one-time-code" maxlength="20" placeholder="123456"></label>
+            <div class="actions"><button type="button" class="btn sm" data-2fa="recovery">YENİ KURTARMA KODLARI</button>
+            <button type="button" class="btn sm danger" data-2fa="disable">2FA'YI KAPAT</button></div>`;
+    } else {
+        box.innerHTML = `<div class="row-between"><span class="badge sev-medium">KAPALI</span>
+            <button type="button" class="btn sm primary" data-2fa="setup">2FA'YI AÇ</button></div>`;
+    }
+}
+
+async function loadTwoFactor() {
+    try { renderTwoFactor(await api("/api/me/2fa")); } catch (err) { $("twoFactorBox").innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+
+$("twoFactorBox").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-2fa]");
+    if (!b) return;
+    const action = b.dataset["2fa"];
+    const code = () => ($("twoFactorConfirm")?.value || "").trim();
+    try {
+        if (action === "setup") {
+            const s = await api("/api/me/2fa/setup", { method: "POST" });
+            $("twoFactorBox").innerHTML = `<ol class="setup-steps">
+                <li>Telefonunuza <b>Google Authenticator</b>, <b>Microsoft Authenticator</b> veya benzeri bir uygulama kurun.</li>
+                <li>Uygulamada <b>QR kodu tarayın</b>${s.qr_svg ? "" : " (QR kodu üretilemedi; anahtarı elle girin)"}:</li></ol>
+                ${s.qr_svg ? `<div class="qr-box">${s.qr_svg}</div>` : ""}
+                <p class="muted small">QR okutamıyorsanız anahtarı elle girin: <code class="secret-key">${esc(s.secret.replace(/(.{4})/g, "$1 ").trim())}</code>
+                · <a href="${esc(s.uri)}">uygulamada aç</a></p>
+                <label class="field"><span>3. Uygulamada görünen 6 haneli kod</span>
+                <input type="text" id="twoFactorConfirm" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
+                <div class="actions"><button type="button" class="btn sm" data-2fa="cancel">VAZGEÇ</button>
+                <button type="button" class="btn sm primary" data-2fa="enable">ETKİNLEŞTİR</button></div>`;
+            $("twoFactorConfirm").focus();
+        } else if (action === "enable") {
+            const r = await api("/api/me/2fa/enable", { method: "POST", body: { code: code() } });
+            $("twoFactorBox").innerHTML = `<p><span class="badge risk-low">AÇIK</span> İki adımlı doğrulama etkin. Diğer cihazlardaki oturumlar kapatıldı.</p>` + recoveryList(r.recovery_codes);
+            toast("İki adımlı doğrulama açıldı.");
+        } else if (action === "recovery") {
+            if (!confirm("Eski kurtarma kodlarınız geçersiz olacak ve yeni kodlar üretilecek. Devam edilsin mi?")) return;
+            const r = await api("/api/me/2fa/recovery", { method: "POST", body: { code: code() } });
+            $("twoFactorBox").innerHTML = recoveryList(r.recovery_codes);
+        } else if (action === "disable") {
+            if (!confirm("İki adımlı doğrulama kapatılsın mı? Hesabınız yalnızca parolayla korunacak.")) return;
+            await api("/api/me/2fa/disable", { method: "POST", body: { code: code() } });
+            toast("İki adımlı doğrulama kapatıldı.");
+            loadTwoFactor();
+        } else if (action === "copy") {
+            await navigator.clipboard.writeText($("recoveryCodes").textContent);
+            toast("Kurtarma kodları kopyalandı.");
+        } else if (action === "download") {
+            const blob = new Blob([`ReconClaw kurtarma kodları (${me?.email || ""})\n\n${$("recoveryCodes").textContent}\n`], { type: "text/plain" });
+            const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: "reconclaw-kurtarma-kodlari.txt" });
+            a.click();
+            URL.revokeObjectURL(a.href);
+        } else if (action === "done" || action === "cancel") {
+            loadTwoFactor();
+            loadOrg();
+        }
+    } catch (err) { toast(err.message, "err"); }
+});
+
+// ------------------------------------------------------------------ v10.0 şirket çalışma alanı
+const ORG_ROLE_BADGE = { owner: "owner-badge", security: "risk-low", auditor: "sev-info" };
+
+function renderOrg(org) {
+    const box = $("orgBox");
+    if (!org) {
+        box.innerHTML = `<form class="scan-form" id="orgCreateForm" autocomplete="off">
+            <label class="field grow"><span>Şirket adı</span><input type="text" id="orgName" maxlength="80" placeholder="ör. Örnek Teknoloji A.Ş." required></label>
+            <button type="submit" class="btn primary">ŞİRKET OLUŞTUR</button></form>
+            <p class="muted small">Bir davet bağlantısı aldıysanız bağlantıyı açarak katılabilirsiniz.</p>`;
+        return;
+    }
+    const owner = org.role === "owner";
+    const members = org.members.map((m) => `<tr>
+        <td><b>${esc(m.name || "—")}</b>${m.id === me?.id ? ' <span class="muted small">(siz)</span>' : ""}<br><span class="muted small">${esc(m.email)}</span></td>
+        <td>${owner && m.role !== "owner" ? `<select data-org-role="${m.id}"><option value="security" ${m.role === "security" ? "selected" : ""}>Güvenlik sorumlusu</option><option value="auditor" ${m.role === "auditor" ? "selected" : ""}>Denetçi</option></select>`
+            : `<span class="badge ${ORG_ROLE_BADGE[m.role]}">${esc(m.role_label.toLocaleUpperCase("tr-TR"))}</span>`}</td>
+        <td>${m.totp_enabled ? '<span class="badge risk-low">2FA ✓</span>' : `<span class="badge ${org.require_2fa ? "sev-high" : "sev-medium"}">2FA YOK</span>`}</td>
+        <td>${(owner && m.role !== "owner") ? `<button type="button" class="btn sm danger" data-org-remove="${m.id}">ÇIKAR</button>`
+            : (!owner && m.id === me?.id) ? `<button type="button" class="btn sm danger" data-org-remove="${m.id}">AYRIL</button>` : ""}</td></tr>`).join("");
+    const domains = org.domains.length
+        ? org.domains.map((d) => `<span class="chip" title="Paylaşan: ${esc(d.shared_by)}">${esc(d.host)}${d.method !== "file" ? " · alt alan adları" : ""}</span>`).join(" ")
+        : '<span class="muted small">Henüz paylaşılan alan adı yok. Abonelik → Doğrulanmış hedefler bölümünden "ŞİRKETLE PAYLAŞ" diyebilirsiniz.</span>';
+    box.innerHTML = `
+        <div class="row-between"><h4 style="margin:0;font-size:1.1rem">${esc(org.name)}</h4><span class="badge ${ORG_ROLE_BADGE[org.role]}">${esc(org.role_label.toLocaleUpperCase("tr-TR"))}</span></div>
+        ${!org.can_scan && org.role !== "auditor" ? '<p class="lock-note">Şirket iki adımlı doğrulamayı zorunlu tutuyor: şirket alan adlarını taramak için 2FA\'yı açın.</p>' : ""}
+        ${owner ? `<label class="toggle-row"><span>Tüm üyelere iki adımlı doğrulama zorunlu (2FA'sı olmayan üye şirket alan adlarını tarayamaz)</span>
+            <input type="checkbox" id="orgRequire2fa" ${org.require_2fa ? "checked" : ""}></label>` : ""}
+        <div class="table-wrap"><table><thead><tr><th>Üye</th><th>Rol</th><th>2FA</th><th></th></tr></thead><tbody>${members}</tbody></table></div>
+        ${owner ? `<form class="scan-form" id="orgInviteForm" autocomplete="off" style="margin-top:12px">
+            <label class="field grow"><span>Davet edilecek e-posta</span><input type="email" id="orgInviteEmail" placeholder="ad@sirketiniz.com" required></label>
+            <label class="field"><span>Rol</span><select id="orgInviteRole"><option value="security">Güvenlik sorumlusu</option><option value="auditor">Denetçi (salt-okunur)</option></select></label>
+            <button type="submit" class="btn primary">DAVET ET</button></form>
+            <div id="orgInviteLink"></div>
+            ${org.invites.length ? `<p class="muted small">Bekleyen davetler: ${org.invites.map((i) => `${esc(i.email)} <button type="button" class="btn sm" data-org-cancel="${i.id}">İPTAL</button>`).join(" · ")}</p>` : ""}` : ""}
+        <p class="muted small" style="margin-bottom:4px">ŞİRKETLE PAYLAŞILAN ALAN ADLARI</p><div class="allowed-tags">${domains}</div>
+        <p class="muted small" style="margin-bottom:4px">ORTAK TARAMALAR</p><div id="orgScans"><div class="empty">Yükleniyor...</div></div>
+        ${owner ? '<div class="actions" style="justify-content:flex-end"><button type="button" class="btn sm danger" id="orgDissolve">ŞİRKETİ KAPAT</button></div>' : ""}`;
+    loadOrgScans();
+}
+
+async function loadOrgScans() {
+    try {
+        const list = await api("/api/org/scans?limit=15");
+        $("orgScans").innerHTML = list.length ? `<div class="table-wrap"><table><thead><tr><th>Tarih</th><th>Hedef</th><th>Risk</th><th>Tarayan</th></tr></thead><tbody>
+            ${list.map((s) => `<tr class="clickable" data-org-scan="${s.id}"><td class="small">${esc(s.scan_time)}</td><td><b>${esc(s.target)}</b></td>
+            <td>${s.risk_score} · ${esc(s.risk_level)}</td><td class="small">${esc(s.email)}</td></tr>`).join("")}</tbody></table></div>`
+            : '<div class="empty">Şirket alan adlarında henüz tarama yok.</div>';
+    } catch (err) { $("orgScans").innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+
+async function loadOrg() {
+    try { renderOrg((await api("/api/org")).org); } catch (err) { $("orgBox").innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+
+$("orgBox").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+        if (e.target.id === "orgCreateForm") {
+            renderOrg((await api("/api/org", { method: "POST", body: { name: $("orgName").value } })).org);
+            toast("Şirket çalışma alanı oluşturuldu.");
+        } else if (e.target.id === "orgInviteForm") {
+            const r = await api("/api/org/invites", { method: "POST", body: { email: $("orgInviteEmail").value, role: $("orgInviteRole").value } });
+            loadOrg().then(() => {
+                $("orgInviteLink").innerHTML = `<p class="form-ok">${r.emailed ? "Davet e-postası gönderildi." : "Davet oluşturuldu."} Bağlantıyı kişiye iletebilirsiniz (7 gün geçerli):<br><code class="share-link">${esc(r.link)}</code></p>`;
+            });
+        }
+    } catch (err) { toast(err.message, "err"); }
+});
+
+$("orgBox").addEventListener("change", async (e) => {
+    try {
+        if (e.target.id === "orgRequire2fa") {
+            renderOrg((await api("/api/org", { method: "PATCH", body: { require_2fa: e.target.checked } })).org);
+        } else if (e.target.dataset.orgRole) {
+            renderOrg((await api(`/api/org/members/${e.target.dataset.orgRole}`, { method: "PATCH", body: { role: e.target.value } })).org);
+            toast("Rol güncellendi.");
+        }
+    } catch (err) { toast(err.message, "err"); loadOrg(); }
+});
+
+$("orgBox").addEventListener("click", async (e) => {
+    const rm = e.target.closest("[data-org-remove]");
+    const cancel = e.target.closest("[data-org-cancel]");
+    const scanRow = e.target.closest("[data-org-scan]");
+    try {
+        if (rm) {
+            const self = Number(rm.dataset.orgRemove) === me?.id;
+            if (!confirm(self ? "Şirketten ayrılmak istiyor musunuz? Paylaştığınız alan adları şirketten kaldırılır." : "Üye şirketten çıkarılsın mı?")) return;
+            renderOrg((await api(`/api/org/members/${rm.dataset.orgRemove}`, { method: "DELETE" })).org);
+        } else if (cancel) {
+            renderOrg((await api(`/api/org/invites/${cancel.dataset.orgCancel}`, { method: "DELETE" })).org);
+        } else if (e.target.id === "orgDissolve") {
+            if (!confirm("Şirket çalışma alanı kapatılsın mı? Tüm üyelikler ve paylaşımlar kaldırılır; kişisel hedef ve taramalar kalır.")) return;
+            await api("/api/org", { method: "DELETE" });
+            renderOrg(null);
+        } else if (scanRow) {
+            openScan(scanRow.dataset.orgScan);
+        }
     } catch (err) { toast(err.message, "err"); }
 });
 

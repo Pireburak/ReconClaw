@@ -21,7 +21,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from core import admin, ai, audit, auth, captcha, config, intel, mailer, monitor, oauth, paytr, plans, pricing, recon, verify
-from core import email_verification
+from core import email_verification, orgs, totp
 from core.db_manager import (
     db_ok, delete_scans, get_recent_scans, get_scan_report, get_share_token, get_shared_report, get_user_reports,
     init_db, save_scan, set_share_token,
@@ -143,6 +143,8 @@ async def plan_error_handler(request: Request, exc: plans.PlanError):
 @app.exception_handler(admin.AdminError)
 @app.exception_handler(monitor.MonitorError)
 @app.exception_handler(recon.ReconError)
+@app.exception_handler(totp.TwoFactorError)
+@app.exception_handler(orgs.OrgError)
 async def bad_request_handler(request: Request, exc: Exception):
     return JSONResponse({"detail": str(exc)}, status_code=400)
 
@@ -224,6 +226,29 @@ def start_session(response: Response, request: Request, user_id: int, remember: 
         auth.SESSION_COOKIE, token, max_age=days * 86400 if remember else None,
         httponly=True, secure=config.COOKIE_SECURE, samesite="lax", path="/",
     )
+
+
+def two_factor_enabled(user_id) -> bool:
+    user = auth.get_user(user_id)
+    return bool(user and user["totp_enabled"])
+
+
+def begin_two_factor(request: Request, response: Response, user_id: int, remember: bool, method: str):
+    """v10.0: 2FA açık hesapta parola / sosyal giriş / e-posta kodu tek başına oturum açmaz.
+    Kısa ömürlü bekleyen giriş çerezi verilir; /iki-adim sayfasında kod girilince oturum açılır."""
+    token = totp.start_pending(user_id, remember, method)
+    response.set_cookie(totp.PENDING_COOKIE, token, max_age=totp.PENDING_MINUTES * 60,
+                        httponly=True, secure=config.COOKIE_SECURE, samesite="lax", path="/")
+    auth.delete_session(request.cookies.get(auth.SESSION_COOKIE))
+    response.delete_cookie(auth.SESSION_COOKIE, path="/")
+    response.headers["Cache-Control"] = "no-store"
+
+
+def session_user(request: Request):
+    """Hesap güvenliği ve şirket yönetimi yalnızca tarayıcı oturumuyla yapılır (API anahtarıyla yapılamaz)."""
+    if _bearer(request):
+        raise HTTPException(status_code=403, detail="Bu işlem API anahtarıyla yapılamaz; oturum açarak yapın.")
+    return current_user(request)
 
 
 def is_public_ip(ip: str) -> bool:
@@ -504,10 +529,13 @@ async def confirm_email(body: EmailVerificationCode, request: Request, response:
         raise HTTPException(status_code=429, detail='Çok fazla deneme. Birkaç dakika sonra tekrar deneyin.')
     user_id, remember = await run_in_threadpool(email_verification.consume,
                                                request.cookies.get(email_verification.COOKIE), body.code, body.password)
-    start_session(response, request, user_id, remember)
     response.delete_cookie(email_verification.COOKIE, path='/')
     response.headers['Cache-Control'] = 'no-store'
     audit.log('email_verified', user_id, ip=client_ip(request))
+    if two_factor_enabled(user_id):
+        begin_two_factor(request, response, user_id, remember, 'email')
+        return {'ok': True, 'two_factor_required': True, 'redirect': '/iki-adim'}
+    start_session(response, request, user_id, remember)
     return {'ok': True}
 
 
@@ -552,6 +580,9 @@ async def login(body: Credentials, request: Request, response: Response):
         raise
     if email_verification.required(auth.get_user(user_id)):
         return await begin_email_verification(request, user_id, body.remember, resume=True)
+    if two_factor_enabled(user_id):
+        begin_two_factor(request, response, user_id, body.remember, "password")
+        return {"ok": True, "two_factor_required": True, "redirect": "/iki-adim"}
     start_session(response, request, user_id, body.remember)
     audit.log("login", user_id, ip=client_ip(request))
     return {"ok": True, "user": auth.public_user(auth.get_user(user_id))}
@@ -650,6 +681,10 @@ async def oauth_callback(provider: str, request: Request):
         response.status_code = 303
         response.headers['Location'] = '/eposta-dogrula'
         return response
+    if two_factor_enabled(user_id):
+        response = RedirectResponse("/iki-adim", status_code=303)
+        begin_two_factor(request, response, user_id, True, provider)
+        return response
     response = RedirectResponse("/", status_code=303)
     start_session(response, request, user_id)
     audit.log("oauth_login", user_id, detail=provider, ip=client_ip(request))
@@ -690,6 +725,199 @@ async def change_password(body: PasswordChange, request: Request, user=Depends(c
     # Parola değişince diğer cihazlardaki oturumlar kapatılır
     auth.delete_other_sessions(user["id"], request.cookies.get(auth.SESSION_COOKIE))
     audit.log("password_change", user["id"], ip=client_ip(request))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- v10.0 iki adımlı doğrulama
+class TwoFactorCode(BaseModel):
+    code: str = Field(..., min_length=6, max_length=20)
+
+
+@app.get("/iki-adim", include_in_schema=False)
+async def two_factor_page(request: Request):
+    pending = await run_in_threadpool(totp.pending, request.cookies.get(totp.PENDING_COOKIE))
+    if pending is None:
+        return RedirectResponse("/login", status_code=303)
+    name, domain = pending["email"].split("@", 1)
+    response = templates.TemplateResponse(request, "two_factor.html", {
+        "title": "ReconClaw | İki adımlı doğrulama", "email_hint": name[:1] + "***@" + domain,
+        "version": VERSION, "codename": CODENAME, "company": company_info(request),
+    })
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return response
+
+
+@app.post("/auth/2fa", tags=["auth"])
+async def two_factor_login(body: TwoFactorCode, request: Request, response: Response):
+    if not login_limiter.allow(("2fa", client_ip(request)), 20):
+        raise HTTPException(status_code=429, detail="Çok fazla deneme. Birkaç dakika sonra tekrar deneyin.")
+    pending_token = request.cookies.get(totp.PENDING_COOKIE)
+    try:
+        user_id, remember, method, kind = await run_in_threadpool(totp.complete_pending, pending_token, body.code)
+    except totp.TwoFactorError:
+        pending = await run_in_threadpool(totp.pending, pending_token)
+        audit.log("twofa_failed", pending["user_id"] if pending else None, ip=client_ip(request))
+        raise
+    response.delete_cookie(totp.PENDING_COOKIE, path="/")
+    start_session(response, request, user_id, remember)
+    audit.log("twofa_login", user_id, detail=f"{method} · {'kurtarma kodu' if kind == 'recovery' else 'uygulama kodu'}",
+              ip=client_ip(request))
+    return {"ok": True, "recovery_used": kind == "recovery"}
+
+
+@app.get("/api/me/2fa", tags=["account"])
+async def two_factor_status(user=Depends(session_user)):
+    return totp.status(user)
+
+
+@app.post("/api/me/2fa/setup", tags=["account"])
+async def two_factor_setup(user=Depends(session_user)):
+    return await run_in_threadpool(totp.begin_setup, user)
+
+
+@app.post("/api/me/2fa/enable", tags=["account"])
+async def two_factor_enable(body: TwoFactorCode, request: Request, user=Depends(session_user)):
+    codes = await run_in_threadpool(totp.enable, user["id"], body.code)
+    # Diğer cihazlardaki oturumlar 2FA olmadan açılmıştı: kapatılır
+    auth.delete_other_sessions(user["id"], request.cookies.get(auth.SESSION_COOKIE))
+    audit.log("twofa_enabled", user["id"], ip=client_ip(request))
+    return {"ok": True, "recovery_codes": codes}
+
+
+@app.post("/api/me/2fa/disable", tags=["account"])
+async def two_factor_disable(body: TwoFactorCode, request: Request, user=Depends(session_user)):
+    m = orgs.membership(user["id"])
+    if m and m["require_2fa"] and m["role"] == "owner":
+        raise HTTPException(status_code=400, detail="Şirketinizde iki adımlı doğrulama zorunlu. Önce zorunluluğu kaldırın.")
+    await run_in_threadpool(totp.disable, user["id"], body.code)
+    audit.log("twofa_disabled", user["id"], ip=client_ip(request))
+    return {"ok": True}
+
+
+@app.post("/api/me/2fa/recovery", tags=["account"])
+async def two_factor_recovery(body: TwoFactorCode, request: Request, user=Depends(session_user)):
+    codes = await run_in_threadpool(totp.regenerate_recovery, user["id"], body.code)
+    audit.log("twofa_recovery_new", user["id"], ip=client_ip(request))
+    return {"recovery_codes": codes}
+
+
+# ---------------------------------------------------------------- v10.0 şirket çalışma alanı
+class OrgCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=80)
+
+
+class OrgInvite(BaseModel):
+    email: str = Field(..., max_length=254)
+    role: Literal["security", "auditor"] = "security"
+
+
+class OrgSettings(BaseModel):
+    require_2fa: bool
+
+
+class OrgRole(BaseModel):
+    role: Literal["security", "auditor"]
+
+
+class InviteAccept(BaseModel):
+    token: str = Field(..., min_length=20, max_length=100)
+
+
+class ShareTarget(BaseModel):
+    share: bool
+
+
+@app.get("/api/org", tags=["org"])
+async def org_detail(user=Depends(current_user)):
+    return {"org": await run_in_threadpool(orgs.detail, user)}
+
+
+@app.post("/api/org", tags=["org"])
+async def org_create(body: OrgCreate, request: Request, user=Depends(session_user)):
+    org = await run_in_threadpool(orgs.create, user, body.name)
+    audit.log("org_created", user["id"], detail=org["name"], ip=client_ip(request))
+    return {"org": org}
+
+
+@app.patch("/api/org", tags=["org"])
+async def org_settings(body: OrgSettings, request: Request, user=Depends(session_user)):
+    await run_in_threadpool(orgs.set_require_2fa, user, body.require_2fa)
+    audit.log("org_2fa_policy", user["id"], detail="zorunlu" if body.require_2fa else "isteğe bağlı", ip=client_ip(request))
+    return {"org": await run_in_threadpool(orgs.detail, user)}
+
+
+@app.delete("/api/org", tags=["org"])
+async def org_dissolve(request: Request, user=Depends(session_user)):
+    await run_in_threadpool(orgs.dissolve, user)
+    audit.log("org_dissolved", user["id"], ip=client_ip(request))
+    return {"org": None}
+
+
+@app.post("/api/org/invites", tags=["org"])
+async def org_invite(body: OrgInvite, request: Request, user=Depends(session_user)):
+    token = await run_in_threadpool(orgs.invite, user, body.email, body.role)
+    email = body.email.strip().lower()
+    link = f"{_site_url(request)}/davet?t={token}"
+    sent = False
+    if mailer.enabled():
+        org = orgs.membership(user["id"])
+        text = (f"Merhaba,\n\n{user['name'] or user['email']} sizi ReconClaw'da \"{org['name']}\" şirket çalışma "
+                f"alanına {orgs.ROLE_LABELS[body.role].lower()} olarak davet etti.\n\n"
+                f"Daveti kabul etmek için (7 gün geçerli):\n{link}\n\n"
+                f"Daveti {email} adresiyle giriş yaparak kabul edebilirsiniz.\n— {config.COMPANY_NAME}")
+        sent = await run_in_threadpool(mailer.send, email, "ReconClaw şirket daveti", text)
+    audit.log("org_invite", user["id"], detail=f"{email} · {body.role}", ip=client_ip(request))
+    return {"link": link, "emailed": sent}
+
+
+@app.delete("/api/org/invites/{invite_id}", tags=["org"])
+async def org_invite_cancel(invite_id: int, user=Depends(session_user)):
+    await run_in_threadpool(orgs.cancel_invite, user, invite_id)
+    return {"org": await run_in_threadpool(orgs.detail, user)}
+
+
+@app.get("/davet", include_in_schema=False)
+async def invite_page(request: Request, t: str = ""):
+    info = await run_in_threadpool(orgs.invite_info, t[:100]) if len(t) >= 20 else None
+    response = _public(request, "invite.html", "Şirket daveti", token=t[:100], invite=info,
+                       role_label=orgs.ROLE_LABELS.get(info["role"], "") if info else "")
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Robots-Tag"] = "noindex"
+    return response
+
+
+@app.post("/api/org/accept", tags=["org"])
+async def org_accept(body: InviteAccept, request: Request, user=Depends(session_user)):
+    org = await run_in_threadpool(orgs.accept, user, body.token)
+    audit.log("org_join", user["id"], detail=f"{org['name']} · {org['role']}", ip=client_ip(request))
+    return {"org": org}
+
+
+@app.patch("/api/org/members/{member_id}", tags=["org"])
+async def org_member_role(member_id: int, body: OrgRole, request: Request, user=Depends(session_user)):
+    await run_in_threadpool(orgs.set_role, user, member_id, body.role)
+    audit.log("org_role", member_id, user["id"], detail=body.role, ip=client_ip(request))
+    return {"org": await run_in_threadpool(orgs.detail, user)}
+
+
+@app.delete("/api/org/members/{member_id}", tags=["org"])
+async def org_member_remove(member_id: int, request: Request, user=Depends(session_user)):
+    await run_in_threadpool(orgs.remove_member, user, member_id)
+    audit.log("org_member_removed", member_id, user["id"], ip=client_ip(request))
+    return {"org": await run_in_threadpool(orgs.detail, auth.get_user(user["id"]))}
+
+
+@app.get("/api/org/scans", tags=["org"])
+async def org_scans(limit: int = 50, user=Depends(current_user)):
+    return await run_in_threadpool(orgs.scans, user, limit)
+
+
+@app.post("/api/targets/{target_id}/share", tags=["org"])
+async def share_target(target_id: int, body: ShareTarget, request: Request, user=Depends(session_user)):
+    await run_in_threadpool(orgs.share_target, user, target_id, body.share)
+    audit.log("target_shared" if body.share else "target_unshared", user["id"], detail=f"#{target_id}",
+              ip=client_ip(request))
     return {"ok": True}
 
 
@@ -816,6 +1044,8 @@ async def history(limit: int = 20, q: str = "", user=Depends(current_user)):
 @app.get("/api/scans/{scan_id}", tags=["scan"])
 async def scan_detail(scan_id: int, user=Depends(current_user)):
     report = await run_in_threadpool(get_scan_report, scan_id, user["id"])
+    if report is None:  # v10.0: şirket arkadaşının şirket alan adına yaptığı tarama (salt-okunur)
+        report = await run_in_threadpool(orgs.shared_report, user, scan_id)
     if report is None:
         raise HTTPException(status_code=404, detail="Tarama raporu bulunamadı.")
     return report
@@ -1098,7 +1328,8 @@ async def targets(user=Depends(current_user)):
     return {"targets": verify.list_targets(user["id"]), "limit": plan.targets,
             "required": config.REQUIRE_TARGET_VERIFICATION, "well_known": verify.WELL_KNOWN,
             "always_allowed": sorted(verify.ALWAYS_ALLOWED),
-            "email_domain": verify.email_domain_status(user)}
+            "email_domain": verify.email_domain_status(user),
+            "org_share": (orgs.membership(user["id"]) or {}).get("role") in orgs.SCAN_ROLES}
 
 
 class EmailDomainClaim(BaseModel):

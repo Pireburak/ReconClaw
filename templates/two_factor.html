@@ -1,0 +1,24 @@
+{% extends "login.html" %}
+{% block access_content %}
+    <header class="access-head">
+        <h1>İki adımlı doğrulama</h1>
+        <p><span class="typed">İkinci anahtar gerekli</span></p>
+        <p>{{ email_hint }} hesabı için doğrulama uygulamanızdaki (Google / Microsoft Authenticator vb.) 6 haneli kodu girin.</p>
+    </header>
+    <form class="auth-form" id="twoFactorForm" novalidate>
+        <div class="form-error" id="formError" role="alert" hidden></div>
+        <div class="float">
+            <input type="text" id="twoFactorCode" inputmode="numeric" autocomplete="one-time-code"
+                   maxlength="20" required placeholder=" " autofocus>
+            <label for="twoFactorCode" id="twoFactorLabel">6 haneli uygulama kodu</label>
+        </div>
+        <button type="submit" class="btn primary block go-btn" id="twoFactorButton">DOĞRULA VE GİRİŞ YAP<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
+        <button type="button" class="btn block" id="useRecovery">TELEFONUMA ERİŞEMİYORUM · KURTARMA KODU</button>
+    </form>
+    <p class="legal">Kod 30 saniyede bir yenilenir. Kodu kimseyle paylaşmayın; ReconClaw sizden kodu asla telefonla veya e-postayla istemez.</p>
+    <div class="divider">ERİŞİM KONTROLÜ</div>
+    <a class="btn block" href="/login">← Başka bir hesapla giriş yap</a>
+{% endblock %}
+{% block access_script %}
+<script src="{{ url_for('static', path='js/two-factor.js') }}?v={{ asset_v }}"></script>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "public.html" %}
+{% block content %}
+<section class="doc narrow">
+    <p class="doc-kicker">Şirket çalışma alanı</p>
+    {% if invite %}
+    <h1>{{ invite.org_name }} sizi davet ediyor</h1>
+    <p><b>{{ invite.email }}</b> adresine <b>{{ role_label }}</b> rolüyle davet gönderildi. Davet {{ invite.expires_at[:10] }} tarihine kadar geçerlidir.</p>
+    <ul class="muted small">
+        <li>Daveti, bu e-posta adresiyle açılmış ve <b>e-postası doğrulanmış</b> hesapla kabul edebilirsiniz.</li>
+        <li>Katıldığınızda şirketin paylaştığı alan adları ve ortak taramalar hesabınızda görünür.</li>
+    </ul>
+    {% if signed_in %}
+    <div class="form-error" id="formError" hidden></div>
+    <button type="button" class="btn primary block" id="acceptInvite" data-token="{{ token }}">DAVETİ KABUL ET</button>
+    {% else %}
+    <p><a class="btn primary block" href="/login">GİRİŞ YAP / KAYIT OL</a></p>
+    <p class="muted small">Giriş yaptıktan sonra bu bağlantıyı yeniden açın.</p>
+    {% endif %}
+    {% else %}
+    <h1>Davet bulunamadı</h1>
+    <p>Davet geçersiz, kullanılmış veya süresi dolmuş olabilir. Şirket sahibinden yeni bir davet isteyin.</p>
+    {% endif %}
+    <p class="form-ok" id="formOk" hidden></p>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', path='js/invite.js') }}?v={{ asset_v }}"></script>
+{% endblock %}

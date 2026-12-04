@@ -933,3 +933,14 @@ body.access .pub-foot { position: relative; z-index: 2; border-top: 0; padding-b
 
 .email-domain { margin-top: 12px; padding-left: 12px; border-left: 2px solid var(--cyan); }
 .email-domain .btn { margin-top: 6px; }
+
+/* v10.0: iki adımlı doğrulama ve şirket çalışma alanı */
+.qr-box { display: inline-block; padding: 10px; background: #fff; border: 1px solid var(--line-2); margin: 6px 0 10px; }
+.qr-box svg { display: block; width: 180px; height: 180px; }
+.secret-key { letter-spacing: .12em; word-break: break-all; }
+.setup-steps { padding-left: 18px; margin: 0 0 6px; font-size: .8rem; }
+.recovery-codes { margin-top: 10px; padding: 12px; border: 1px dashed var(--yellow); background: var(--panel-2); }
+.recovery-codes pre { columns: 2; font-size: .85rem; letter-spacing: .08em; margin: 8px 0; }
+.share-link { word-break: break-all; }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover td { background: var(--panel-2); }
