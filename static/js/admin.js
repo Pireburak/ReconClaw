@@ -115,10 +115,28 @@
                     <td>${esc(catalog.plans.find((x) => x.id === p.plan)?.name || p.plan)} <span class="muted small">${p.period === "yearly" ? "yıllık" : "aylık"}</span></td>
                     <td>${money(p.amount, p.currency || "TRY")}${p.country && p.country !== "TR" ? ` <span class="muted small">${esc(p.country)}</span>` : ""}</td>
                     <td>${payBadge(p.status)}${p.note ? `<br><span class="muted small">${esc(p.note)}</span>` : ""}</td>
-                    <td class="small">${esc(p.merchant_oid || "—")}</td>
+                    <td class="small">${esc(p.merchant_oid || "—")}${p.provider === "bank" ? '<br><span class="muted small">havale / EFT</span>' : ""}
+                        ${p.provider === "bank" && p.status === "pending" ? `<div class="row-actions"><button type="button" class="btn sm" data-pay="confirm" data-id="${p.id}">ONAYLA</button>
+                        <button type="button" class="btn sm danger" data-pay="reject" data-id="${p.id}">REDDET</button></div>` : ""}</td>
                 </tr>`).join("") : '<tr><td colspan="7" class="empty">Kayıt yok.</td></tr>';
         } catch (err) { toast(err.message, "err"); }
     }
+
+    $("adminPayments").addEventListener("click", async (e) => {
+        const b = e.target.closest("[data-pay]");
+        if (!b) return;
+        const confirmIt = b.dataset.pay === "confirm";
+        const row = b.closest("tr").innerText.replace(/\s+/g, " ").slice(0, 160);
+        if (confirmIt && !confirm(`Bu havale ödemesi hesabınıza geçti mi? Onaylarsanız plan hemen açılır.\n\n${row}`)) return;
+        const note = confirmIt ? "" : prompt("Reddetme nedeni (müşteriye gösterilmez, isteğe bağlı):", "Ödeme hesaba ulaşmadı");
+        if (note === null) return;
+        b.disabled = true;
+        try {
+            await api(`/api/admin/payments/${b.dataset.id}/${b.dataset.pay}`, { method: "POST", body: { note } });
+            toast(confirmIt ? "Ödeme onaylandı, plan açıldı." : "Sipariş reddedildi.");
+            loadAdmin();
+        } catch (err) { toast(err.message, "err"); b.disabled = false; }
+    });
 
     function renderTeam(list) {
         $("teamCount").textContent = `${list.length} kişi`;

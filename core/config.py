@@ -110,6 +110,14 @@ TRUST_PROXY_IP = _bool("TRUST_PROXY_IP", TRUST_COUNTRY_HEADER)
 # PayTR bağlıysa bu ayardan bağımsız olarak gerçek ödeme kullanılır.
 DEMO_PAYMENTS = _bool("DEMO_PAYMENTS", not PUBLIC_URL.startswith("https://"))
 
+# v10.0: Havale / EFT ile ödeme. BANK_IBAN doluysa (ve PayTR tanımlı değilse) müşteri plan seçince IBAN,
+# tutar ve kendine özel referans kodu gösterilir; ödeme hesaba düşünce sahip / yönetici Yönetim → Ödemeler'den
+# onaylar ve plan o an açılır. IBAN'ı koda değil .env'ye (GitHub Secrets) yazın.
+BANK_IBAN = env("BANK_IBAN").replace(" ", "").upper()
+BANK_IBAN_EUR = env("BANK_IBAN_EUR").replace(" ", "").upper()   # yurt dışı (Euro) ödemeler için, isteğe bağlı
+BANK_ACCOUNT_NAME = env("BANK_ACCOUNT_NAME")                     # hesap sahibinin adı / unvanı
+BANK_NAME = env("BANK_NAME")                                     # banka adı, ör. Ziraat Bankası
+
 # v9.0: PayTR iFrame API ile gerçek ödeme. Üçü de doluysa demo ödeme kapanır, PayTR açılır.
 # Bilgiler: PayTR Mağaza Paneli → Destek & Kurulum → Entegrasyon Bilgileri
 PAYTR_MERCHANT_ID = env("PAYTR_MERCHANT_ID")

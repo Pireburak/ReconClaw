@@ -944,3 +944,10 @@ body.access .pub-foot { position: relative; z-index: 2; border-top: 0; padding-b
 .share-link { word-break: break-all; }
 tr.clickable { cursor: pointer; }
 tr.clickable:hover td { background: var(--panel-2); }
+
+/* v10.0: havale / EFT ödeme talimatı */
+.paytr-box:has(.bank-box) { background: transparent; }
+.bank-box { display: grid; gap: 8px; }
+.bank-row { display: grid; grid-template-columns: 150px 1fr auto; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); background: var(--panel-2); }
+.bank-row b { word-break: break-all; font-family: var(--mono, ui-monospace, monospace); }
+@media (max-width: 600px) { .bank-row { grid-template-columns: 1fr auto; } .bank-row > span { grid-column: 1 / -1; } }

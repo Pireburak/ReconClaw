@@ -201,8 +201,9 @@ def activate(user_id, plan_id: str, period: str) -> str:
     return expires
 
 
-def create_pending(user_id, plan_id: str, period: str, region: dict) -> dict:
-    """Gerçek ödeme başlamadan önce 'pending' durumlu bir sipariş kaydı oluşturur."""
+def create_pending(user_id, plan_id: str, period: str, region: dict, provider: str = "paytr",
+                   oid: str | None = None) -> dict:
+    """Gerçek ödeme başlamadan önce 'pending' durumlu bir sipariş kaydı oluşturur (PayTR veya havale)."""
     from core import pricing
 
     plan = PLANS.get(plan_id)
@@ -210,13 +211,13 @@ def create_pending(user_id, plan_id: str, period: str, region: dict) -> dict:
         raise ValueError("Geçersiz plan veya dönem.")
     amount = pricing.local_price(plan.price_monthly, region, yearly=period == "yearly")
     # PayTR sipariş numarası yalnızca harf ve rakam içerebilir (en fazla 64 karakter)
-    oid = f"RC{user_id}T{int(_now().timestamp())}{secrets.token_hex(4).upper()}"
+    oid = oid or f"RC{user_id}T{int(_now().timestamp())}{secrets.token_hex(4).upper()}"
     with closing(get_db_connection()) as conn, conn:
         cur = conn.execute(
             "INSERT INTO payments (user_id, plan, period, amount, currency, status, created_at, amount_try, country, "
-            "merchant_oid, provider) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, 'paytr')",
+            "merchant_oid, provider) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)",
             (user_id, plan.id, period, amount, region["currency"], _now().isoformat(" "),
-             pricing.to_try(amount, region["currency"]), region["country"], oid))
+             pricing.to_try(amount, region["currency"]), region["country"], oid, provider))
     return {"id": cur.lastrowid, "user_id": user_id, "plan": plan, "period": period, "amount": amount,
             "currency": region["currency"], "merchant_oid": oid}
 
@@ -257,7 +258,7 @@ def grant(user_id, plan_id: str, days: int | None = None) -> dict:
 def payments(user_id, limit=20):
     with closing(get_db_connection()) as conn:
         rows = conn.execute(
-            "SELECT id, plan, period, amount, currency, country, status, created_at, merchant_oid FROM payments "
+            "SELECT id, plan, period, amount, currency, country, status, created_at, merchant_oid, provider FROM payments "
             "WHERE user_id = ? ORDER BY id DESC LIMIT ?", (user_id, limit)).fetchall()
     return [dict(r) for r in rows]
 

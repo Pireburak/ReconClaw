@@ -75,3 +75,9 @@ Bastion tests confirm the second factor and team boundaries cannot be bypassed.
 Atlas tests run real UDP and syslog sockets on localhost.
 
 [[tests/test_atlas.py]] covers amplification-risk detection against fake DNS, NTP, SSDP and Memcached servers, scorecard and ATT&CK effects of UDP findings, batch scan isolation, RFC 5424 formatting, delivery to a syslog receiver and NDJSON export.
+
+### Bank transfer payment tests
+
+Payment tests prove a bank order never opens a plan on its own.
+
+[[tests/test_bank.py]] covers IBAN checksums, checkout instructions without plan activation, order reuse and the open-order cap, refusal for foreign visitors without a EUR IBAN, owner confirmation, rejection, moderator denial and double-processing.

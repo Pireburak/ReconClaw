@@ -48,6 +48,12 @@ Accounts can require an RFC 6238 TOTP code in addition to the first factor.
 
 [[core/totp.py]] verifies codes within one 30-second step of drift and rejects reuse of an accepted step. Password, OAuth and email-code logins all stop at a five-minute pending challenge (`/iki-adim`, five attempts) before a session exists. Ten single-use recovery codes are stored as SHA-256 digests. Enabling, disabling and regenerating require a browser session, never an API token.
 
+### Bank transfer payments
+
+Paid plans can be sold by havale / EFT; a plan opens only after an owner or admin confirms the money arrived.
+
+[[core/bank.py]] validates IBANs (mod-97) from `BANK_*` settings and issues per-order reference codes. Checkout creates a pending `bank` payment and returns IBAN, amount and reference; repeated clicks reuse it and open orders are capped at three. Confirm and reject endpoints accept only pending bank orders and are hidden from moderators.
+
 ## Audit logging and compliance accountability
 
 Security-critical operations are written to the `audit_log` table. The code only inserts and reads; nothing enforces append-only.

@@ -18,16 +18,24 @@ Tüketicinin Korunması Hakkında Kanun ve Mesafeli Sözleşmeler Yönetmeliği 
     <li>Planların kapsamı, sınırları ve vergiler dahil güncel fiyatları <a href="/fiyatlandirma">Fiyatlandırma</a>
         sayfasında yer alır. Siparişte geçerli olan, ödeme ekranında gösterilen tutardır.</li>
     <li>Türkiye'den yapılan ödemeler Türk lirası (TL), yurt dışından yapılan ödemeler avro (EUR) üzerinden alınır.</li>
+{% if company.bank %}
+    <li>Ödeme, ödeme ekranında gösterilen Satıcı banka hesabına (IBAN) <b>havale / EFT</b> ile, siparişe özel referans
+        kodu açıklamaya yazılarak tek seferde yapılır. Alıcı'dan kart bilgisi istenmez.</li>
+    {% else %}
     <li>Ödeme, kredi / banka kartıyla PayTR Ödeme ve Elektronik Para Kuruluşu A.Ş. altyapısı üzerinden tek seferde
         (taksitsiz) alınır. Kart bilgileri Satıcı'ya iletilmez ve Satıcı tarafından saklanmaz.</li>
+    {% endif %}
     <li>Abonelik seçilen döneme göre 30 (aylık) veya 365 (yıllık) gün geçerlidir ve <b>otomatik olarak yenilenmez</b>.
         Süre bitiminde hesap ücretsiz plana döner; Alıcı dilerse yeni bir ödemeyle süreyi uzatır. Süre dolmadan aynı
         plan yeniden satın alınırsa yeni süre kalan sürenin üzerine eklenir.</li>
 </ul>
 
 <h2>4. İfa (teslim)</h2>
-<p>Hizmet, ödemenin ödeme kuruluşu tarafından onaylanmasının ardından genellikle birkaç saniye içinde Alıcı'nın hesabında
-otomatik olarak etkinleşir. Etkinleşmeyen ödemeler için Alıcı {{ v(company.email) }} adresinden Satıcı'ya ulaşabilir.</p>
+{% if company.bank %}<p>Hizmet, havale / EFT tutarının Satıcı hesabına geçtiğinin Satıcı tarafından kontrol edilip onaylanmasıyla
+(genellikle aynı iş günü, en geç 2 iş günü içinde) Alıcı'nın hesabında etkinleşir; Alıcı e-posta ile bilgilendirilir.
+Eksik tutarlı veya referans kodu olmadan yapılan ödemeler eşleştirilemezse Satıcı Alıcı ile iletişime geçer ya da tutarı iade eder.
+{% else %}<p>Hizmet, ödemenin ödeme kuruluşu tarafından onaylanmasının ardından genellikle birkaç saniye içinde Alıcı'nın hesabında
+otomatik olarak etkinleşir.{% endif %} Etkinleşmeyen ödemeler için Alıcı {{ v(company.email) }} adresinden Satıcı'ya ulaşabilir.</p>
 
 <h2>5. Cayma hakkı</h2>
 <p>Mesafeli Sözleşmeler Yönetmeliği'nin 15. maddesinin 1. fıkrasının (ğ) bendi uyarınca <b>elektronik ortamda anında

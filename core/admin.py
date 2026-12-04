@@ -188,7 +188,7 @@ def team() -> list:
 def list_payments(limit: int = 200, status: str = "") -> list:
     """Tüm kullanıcıların ödeme kayıtları (yalnızca sahip ve yöneticiler görür)."""
     sql = ("SELECT p.id, p.user_id, u.email, u.name, p.plan, p.period, p.amount, p.currency, p.amount_try, p.country, "
-           "p.status, p.created_at, p.paid_at, p.merchant_oid, p.note FROM payments p "
+           "p.status, p.created_at, p.paid_at, p.merchant_oid, p.note, p.provider FROM payments p "
            "LEFT JOIN users u ON u.id = p.user_id")
     args = []
     if status:
@@ -198,6 +198,17 @@ def list_payments(limit: int = 200, status: str = "") -> list:
     args.append(max(1, min(limit, 1000)))
     with closing(get_db_connection()) as conn:
         return [dict(r) for r in conn.execute(sql, args).fetchall()]
+
+
+def bank_payment(payment_id: int) -> dict:
+    """Onay / ret için bekleyen havale siparişi; değilse AdminError."""
+    with closing(get_db_connection()) as conn:
+        row = conn.execute("SELECT * FROM payments WHERE id = ?", (payment_id,)).fetchone()
+    if row is None or row["provider"] != "bank":
+        raise AdminError("Havale siparişi bulunamadı.")
+    if row["status"] != "pending":
+        raise AdminError("Bu sipariş zaten işlenmiş.")
+    return dict(row)
 
 
 def clear_demo_payments() -> int:

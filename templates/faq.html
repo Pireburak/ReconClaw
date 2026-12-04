@@ -35,8 +35,10 @@
     <a href="/yasal/kvkk">KVKK Aydınlatma Metni</a> ve <a href="/yasal/gizlilik">Gizlilik ve Çerezler</a>.</p>
 
     <h2>Ödeme nasıl alınır? Kartımı görüyor musunuz?</h2>
-    <p>Ödeme, gerçek ödeme altyapısı (PayTR) üzerinden güvenli ödeme sayfasında alınır; kart bilgileriniz ReconClaw'a
-    ulaşmaz ve saklanmaz. Türkiye'den gelenler TL, yurt dışından gelenler Euro öder; para birimi IP adresinize göre
+    {% if company.bank %}<p>Ödeme havale / EFT ile alınır: plan seçince banka hesabı (IBAN), tutar ve size özel bir referans
+    kodu gösterilir. Açıklamaya referans kodunu yazarak gönderin; ödeme hesaba geçip onaylanınca planınız açılır ve e-posta
+    ile bilgilendirilirsiniz. Kart bilgisi istenmez.{% else %}<p>Ödeme, gerçek ödeme altyapısı (PayTR) üzerinden güvenli ödeme sayfasında alınır; kart bilgileriniz ReconClaw'a
+    ulaşmaz ve saklanmaz.{% endif %} Türkiye'den gelenler TL, yurt dışından gelenler Euro öder; para birimi IP adresinize göre
     otomatik belirlenir. Abonelik otomatik yenilenmez. Koşullar: <a href="/yasal/mesafeli-satis">Mesafeli Satış
     Sözleşmesi</a>, <a href="/yasal/iade">İptal ve İade</a>.</p>
 

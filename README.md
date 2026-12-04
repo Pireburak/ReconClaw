@@ -539,6 +539,8 @@ Ziyaretçinin ülkesi **IP adresinden** bulunur. **Türkiye'den** gelenler fiyat
 > **Ücretlendirme durumu:** Canlı sitede ([reconclaw.com.tr](https://reconclaw.com.tr)) ücretli planlar, ilgili mevzuat kapsamında resmi görüş süreci tamamlanana kadar **satışa kapalıdır** ve "Çok yakında" olarak görünür. Ücretlendirme modeli bu sürecin sonucuna göre değişebilir veya tamamen kaldırılabilir. Ücretsiz plan ve açık kaynak kurulum bundan etkilenmez.
 >
 > **Teknik altyapı hazırdır:** PayTR iFrame API entegrasyonu (kart bilgisi ReconClaw'a hiç gelmez; plan yalnızca imzası doğrulanmış ödeme bildirimiyle açılır). PayTR anahtarları tanımlı değilken yerel kurulumda kartsız **demo ödeme** çalışır; HTTPS ile yayındaki sitede demo ödeme otomatik kapanır (`DEMO_PAYMENTS`). Kurulum: [docs/YAYIN.md](docs/YAYIN.md).
+>
+> **Havale / EFT ile ödeme:** PayTR yerine `BANK_IBAN` (ve isteğe bağlı `BANK_ACCOUNT_NAME`, `BANK_NAME`, `BANK_IBAN_EUR`) tanımlanırsa müşteri plan seçtiğinde IBAN, tutar ve kendine özel referans kodu görür; ödeme hesaba geçince yönetici siparişi onaylar ve plan o an açılır. Onaysız hiçbir ücretli plan açılmaz.
 
 ### 🎯 Hedef sahipliği doğrulama
 

@@ -10,5 +10,5 @@
         <a href="/yasal/gizlilik">Gizlilik ve Çerezler</a>
         <a href="/yasal/kullanim">Kullanım Şartları</a>
     </nav>
-    <p>© {{ company.year }} {{ company.title }}{% if company.payment %} · Ödemeler PayTR güvencesiyle alınır; kart bilgileriniz ReconClaw'a ulaşmaz.{% endif %}</p>
+    <p>© {{ company.year }} {{ company.title }}{% if company.payment %} · Ödemeler PayTR güvencesiyle alınır; kart bilgileriniz ReconClaw'a ulaşmaz.{% elif company.bank %} · Ödemeler havale / EFT ile alınır.{% endif %}</p>
 </footer>

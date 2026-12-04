@@ -5,6 +5,7 @@ import io
 import ipaddress
 import os
 import secrets
+import sqlite3
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
@@ -21,7 +22,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from core import admin, ai, audit, auth, captcha, config, intel, mailer, monitor, oauth, paytr, plans, pricing, recon, verify
-from core import email_verification, orgs, siem, totp, udp
+from core import bank, email_verification, orgs, siem, totp, udp
 from core.db_manager import (
     db_ok, delete_scans, get_recent_scans, get_scan_report, get_share_token, get_shared_report, get_user_reports,
     init_db, save_scan, set_share_token,
@@ -146,6 +147,7 @@ async def plan_error_handler(request: Request, exc: plans.PlanError):
 @app.exception_handler(recon.ReconError)
 @app.exception_handler(totp.TwoFactorError)
 @app.exception_handler(orgs.OrgError)
+@app.exception_handler(bank.BankError)
 async def bad_request_handler(request: Request, exc: Exception):
     return JSONResponse({"detail": str(exc)}, status_code=400)
 
@@ -313,6 +315,7 @@ def company_info(request: Request) -> dict:
         "tax_no": config.COMPANY_TAX_NO, "mersis": config.COMPANY_MERSIS, "kep": config.COMPANY_KEP,
         "site": _site_url(request), "year": datetime.now().year, "updated": LEGAL_UPDATED,
         "payment": paytr.enabled(),
+        "bank": bank.enabled() and not paytr.enabled(),   # havale / EFT ile ödeme (PayTR yoksa)
     }
 
 
@@ -1246,9 +1249,12 @@ class TargetRequest(BaseModel):
 
 
 def payment_mode() -> str:
-    """paytr: gerçek ödeme · demo: kartsız deneme · off: ödeme altyapısı henüz yok (ücretli planlar satılmaz)."""
+    """paytr: kartla ödeme · bank: havale / EFT (sahip onaylar) · demo: kartsız deneme ·
+    off: ödeme altyapısı yok (ücretli planlar satılmaz)."""
     if paytr.enabled():
         return "paytr"
+    if bank.enabled():
+        return "bank"
     return "demo" if config.DEMO_PAYMENTS else "off"
 
 
@@ -1290,6 +1296,8 @@ async def billing_checkout(body: CheckoutRequest, request: Request, user=Depends
                                                     "göre hesaplanır. Lütfen birkaç dakika sonra tekrar deneyin.")
     if paytr.enabled() and body.plan != "free":
         return await paytr_checkout(body, request, user, region)
+    if payment_mode() == "bank" and body.plan != "free":
+        return await bank_checkout(body, request, user, region)
     if payment_mode() == "off" and body.plan != "free":
         raise HTTPException(status_code=503, detail="Ücretli planlar çok yakında satışta. Şimdilik Free plan ile devam edebilirsiniz.")
     result = await run_in_threadpool(plans.checkout, user["id"], body.plan, body.period, region)
@@ -1297,6 +1305,40 @@ async def billing_checkout(body: CheckoutRequest, request: Request, user=Depends
               detail=f"{body.plan} · {body.period} · {result['amount']} {result['currency']} ({region['country']})",
               ip=client_ip(request))
     return {**result, **plans.subscription(auth.get_user(user["id"]))}
+
+
+async def bank_checkout(body: CheckoutRequest, request: Request, user, region: dict) -> dict:
+    """Havale / EFT: bekleyen sipariş + referans kodu + IBAN. Plan, sahip / yönetici ödemeyi onaylayınca açılır."""
+    if not body.accept_terms:
+        raise HTTPException(status_code=400, detail="Devam etmek için Ön Bilgilendirme Formu ve Mesafeli Satış "
+                                                    "Sözleşmesi'ni onaylamanız gerekiyor.")
+    if not bank.iban_for(region["currency"]):
+        raise HTTPException(status_code=503, detail="Bulunduğunuz bölgeden havale ile ödeme şu an alınmıyor. "
+                                                    "İletişim sayfasından bize ulaşın.")
+    existing, open_count = await run_in_threadpool(bank.open_order, user["id"], body.plan, body.period)
+    if existing:
+        return bank.instructions(existing)
+    if open_count >= bank.MAX_OPEN_ORDERS:
+        raise HTTPException(status_code=429, detail="Onay bekleyen havale siparişleriniz var. Onaylanmalarını "
+                                                    "bekleyin veya iletişim sayfasından bize yazın.")
+    for _ in range(5):  # referans kodu benzersiz olmalı (çakışma çok düşük olasılık)
+        try:
+            order = await run_in_threadpool(plans.create_pending, user["id"], body.plan, body.period, region,
+                                            "bank", bank.new_reference(user["id"]))
+            break
+        except sqlite3.IntegrityError:
+            continue
+    else:
+        raise HTTPException(status_code=503, detail="Sipariş oluşturulamadı, tekrar deneyin.")
+    order = {**order, "plan": order["plan"].id}
+    audit.log("bank_order", user["id"], detail=f"{order['plan']} · {order['period']} · {order['amount']} "
+                                               f"{order['currency']} · {order['merchant_oid']}", ip=client_ip(request))
+    if mailer.enabled() and config.COMPANY_EMAIL:
+        text = (f"Yeni havale siparişi\n\nMüşteri: {user['email']}\nPlan: {order['plan']} ({order['period']})\n"
+                f"Tutar: {order['amount']} {order['currency']}\nReferans: {order['merchant_oid']}\n\n"
+                f"Ödeme hesaba düşünce Yönetim → Ödemeler bölümünden onaylayın.")
+        await run_in_threadpool(mailer.send, config.COMPANY_EMAIL, f"ReconClaw havale siparişi {order['merchant_oid']}", text)
+    return bank.instructions(order)
 
 
 def _site_url(request: Request) -> str:
@@ -1581,6 +1623,36 @@ def manager_user(request: Request):
 @app.get("/api/admin/payments", include_in_schema=False)
 async def admin_payments(limit: int = 200, status: str = "", user=Depends(manager_user)):
     return await run_in_threadpool(admin.list_payments, limit, status[:20])
+
+
+class BankDecision(BaseModel):
+    note: str = Field("", max_length=200)
+
+
+@app.post("/api/admin/payments/{payment_id}/confirm", include_in_schema=False)
+async def admin_confirm_bank(payment_id: int, body: BankDecision, request: Request, user=Depends(manager_user)):
+    """Havale hesaba düştü: sipariş ödendi sayılır ve müşterinin planı o an açılır."""
+    row = await run_in_threadpool(admin.bank_payment, payment_id)
+    paid_minor = int(round(row["amount"] * 100))
+    result = await run_in_threadpool(plans.complete_payment, row["merchant_oid"], True, paid_minor,
+                                     f"Havale onaylandı ({user['email']}) {body.note}".strip())
+    audit.log("payment_paid", row["user_id"], user["id"],
+              f"havale · {row['plan']} · {row['amount']} {row['currency']} · {row['merchant_oid']}", client_ip(request))
+    customer = auth.get_user(row["user_id"])
+    if mailer.enabled() and customer:
+        await run_in_threadpool(mailer.send, customer["email"], "ReconClaw ödemeniz onaylandı",
+                                f"Merhaba,\n\n{row['merchant_oid']} referanslı havaleniz onaylandı ve {row['plan']} "
+                                f"planınız etkinleştirildi. Teşekkür ederiz.\n— {config.COMPANY_NAME}")
+    return {"status": result["status"] if result else "unknown"}
+
+
+@app.post("/api/admin/payments/{payment_id}/reject", include_in_schema=False)
+async def admin_reject_bank(payment_id: int, body: BankDecision, request: Request, user=Depends(manager_user)):
+    row = await run_in_threadpool(admin.bank_payment, payment_id)
+    await run_in_threadpool(plans.complete_payment, row["merchant_oid"], False, None,
+                            f"Havale reddedildi ({user['email']}) {body.note}".strip())
+    audit.log("payment_failed", row["user_id"], user["id"], f"havale reddedildi · {row['merchant_oid']}", client_ip(request))
+    return {"status": "failed"}
 
 
 @app.delete("/api/admin/payments/demo", include_in_schema=False)

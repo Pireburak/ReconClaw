@@ -936,7 +936,8 @@ function renderRegionInfo() {
         : `Fiyat bölgesi IP adresinize göre otomatik belirlenir. 1 ${pr.currency} = ${pr.rate.toFixed(2)} TL · kaynak: ${pr.rate_source}`;
     const tag = $("demoTag");
     tag.hidden = planCatalog.payment_mode === "paytr";
-    tag.textContent = planCatalog.payment_mode === "off" ? "ÜCRETLİ PLANLAR ÇOK YAKINDA" : "DEMO ÖDEME MODU · KART BİLGİSİ ALINMAZ";
+    tag.textContent = { off: "ÜCRETLİ PLANLAR ÇOK YAKINDA", bank: "ÖDEME: HAVALE / EFT · ONAY SONRASI PLAN AÇILIR" }[planCatalog.payment_mode]
+        || "DEMO ÖDEME MODU · KART BİLGİSİ ALINMAZ";
 }
 
 const PAY_STATUS = { paid: ["ÖDENDİ", "risk-low"], pending: ["BEKLİYOR", "sev-medium"], failed: ["BAŞARISIZ", "sev-high"], demo: ["DEMO", "sev-info"] };
@@ -948,7 +949,7 @@ function payBadge(status) {
 function renderPayments(list) {
     $("paymentList").innerHTML = list.length
         ? list.map((p) => `<tr><td>${p.id}</td><td>${esc(p.created_at)}</td><td>${esc(planCatalog.plans.find((x) => x.id === p.plan)?.name || p.plan)}</td>
-            <td>${p.period === "yearly" ? "Yıllık" : "Aylık"}</td><td>${money(p.amount, p.currency || "TRY")}${p.country && p.country !== "TR" ? ` <span class="muted small">${esc(p.country)}</span>` : ""}</td><td>${payBadge(p.status)}</td></tr>`).join("")
+            <td>${p.period === "yearly" ? "Yıllık" : "Aylık"}</td><td>${money(p.amount, p.currency || "TRY")}${p.country && p.country !== "TR" ? ` <span class="muted small">${esc(p.country)}</span>` : ""}</td><td>${payBadge(p.status)}${p.provider === "bank" && p.status === "pending" ? `<br><span class="muted small">Havale bekleniyor · Ref: <b>${esc(p.merchant_oid || "")}</b></span>` : ""}</td></tr>`).join("")
         : '<tr><td colspan="6" class="empty">Kayıt yok.</td></tr>';
 }
 
@@ -1034,21 +1035,49 @@ function openCheckout(planId) {
             <dt>Tutar</dt><dd><b>${money(price, currency)}</b></dd>
             <dt>Bölge</dt><dd>${esc(det.name)} (IP adresinize göre)</dd>
         </dl>`;
-    const real = planCatalog.payment_mode === "paytr" && p.price_monthly > 0;
+    const mode = planCatalog.payment_mode;
+    const real = (mode === "paytr" || mode === "bank") && p.price_monthly > 0;
     $("checkoutConsentRow").hidden = !real;
     $("checkoutConsent").checked = false;
-    $("checkoutNote").textContent = real
-        ? "Ödeme PayTR güvenli ödeme sayfasında alınır; kart bilgileriniz ReconClaw'a ulaşmaz ve saklanmaz. Plan, ödeme onaylanınca otomatik etkinleşir."
-        : "Demo ödeme modu: kart bilgisi istenmez ve saklanmaz, plan anında etkinleşir.";
+    $("checkoutNote").textContent = !real
+        ? "Demo ödeme modu: kart bilgisi istenmez ve saklanmaz, plan anında etkinleşir."
+        : mode === "bank"
+            ? "Ödeme havale / EFT ile alınır. Onayladığınızda IBAN ve size özel referans kodu gösterilir; ödemeniz hesaba geçip onaylanınca planınız açılır."
+            : "Ödeme PayTR güvenli ödeme sayfasında alınır; kart bilgileriniz ReconClaw'a ulaşmaz ve saklanmaz. Plan, ödeme onaylanınca otomatik etkinleşir.";
     $("paytrBox").hidden = true;
     $("paytrBox").innerHTML = "";
     $("checkoutModal").querySelector(".shortcuts").classList.remove("wide");
     $("checkoutActions").hidden = false;
-    $("checkoutConfirm").textContent = real ? "ÖDEMEYE GEÇ" : "ONAYLA";
+    $("checkoutConfirm").textContent = !real ? "ONAYLA" : mode === "bank" ? "HAVALE BİLGİLERİNİ AL" : "ÖDEMEYE GEÇ";
     openModal("checkoutModal");
 }
 
 // PayTR güvenli ödeme iFrame'i (yükseklik, PayTR'nin iframeResizer betiğiyle ayarlanır)
+function showBank(r) {
+    const box = $("paytrBox");
+    const row = (label, value, copy) => `<div class="bank-row"><span class="muted small">${label}</span><b>${esc(value)}</b>${copy ? `<button type="button" class="btn sm" data-copy="${esc(label === "IBAN" ? value.replace(/\s/g, "") : value)}">KOPYALA</button>` : ""}</div>`;
+    box.innerHTML = `<div class="bank-box">
+        <p class="small">Aşağıdaki hesaba <b>${money(r.amount, r.currency)}</b> gönderin ve <b>açıklama alanına referans kodunu</b> yazın.
+        Ödeme hesaba geçip onaylandığında <b>${esc(r.plan.name)}</b> planınız açılır ve e-posta ile bilgilendirilirsiniz.</p>
+        ${row("ALICI", r.account_name, true)}
+        ${r.bank_name ? row("BANKA", r.bank_name, false) : ""}
+        ${row("IBAN", r.iban, true)}
+        ${row("TUTAR", money(r.amount, r.currency), false)}
+        ${row("REFERANS (AÇIKLAMA)", r.reference, true)}
+        <p class="muted small">Referans kodu olmayan ödemeler eşleştirilemeyebilir. Bekleyen siparişiniz Abonelik → Ödeme geçmişi'nde görünür.</p>
+    </div>`;
+    box.hidden = false;
+    box.closest(".shortcuts").classList.add("wide");
+    $("checkoutActions").hidden = true;
+    $("checkoutConsentRow").hidden = true;
+}
+$("paytrBox").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-copy]");
+    if (!b) return;
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast("Kopyalandı."); }
+    catch { toast("Kopyalanamadı; elle seçip kopyalayın.", "err"); }
+});
+
 function showPaytr(r) {
     const box = $("paytrBox");
     box.innerHTML = "";
@@ -1371,6 +1400,7 @@ $("checkoutConfirm").addEventListener("click", async () => {
         }
         const r = await api("/api/billing/checkout", { method: "POST", body });
         if (r.mode === "paytr") { showPaytr(r); return; }
+        if (r.mode === "bank") { showBank(r); loadPlans(); return; }
         closeModals();
         toast(`${r.plan.name} planı etkinleşti${r.amount ? ` · ${money(r.amount, r.currency)}` : ""}${r.expires ? ` · ${r.expires.slice(0, 10)} tarihine kadar` : ""}.`);
         loadPlans();

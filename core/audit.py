@@ -26,6 +26,7 @@ ACTIONS = {
     "plan_checkout": "Plan değiştirildi",
     "plan_cancel": "Abonelik iptal edildi",
     "payment_paid": "Ödeme alındı",
+    "bank_order": "Havale siparişi oluşturuldu",
     "payment_failed": "Ödeme başarısız",
     "payment_bad_hash": "Geçersiz ödeme bildirimi",
     "password_reset_request": "Şifre sıfırlama istendi",
