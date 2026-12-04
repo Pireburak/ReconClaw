@@ -146,6 +146,10 @@ def attack_mapping(report) -> dict:
             add("T1557", f["port"], "HSTS yok: HTTPS'ten HTTP'ye düşürme (SSL stripping) mümkün")
     if any(p["port"] in WEB_PORTS and p["port"] != 443 for p in ports) and not any(p["port"] in (443, 8443) for p in ports):
         add("T1557", None, "Yalnızca şifresiz HTTP sunuluyor")
+    # v11.0: amplifikasyona açık UDP servisleri (açık DNS çözümleyici, Memcached, SSDP)
+    for f in report.get("findings", []):
+        if f.get("plugin") == "udp" and f["severity"] in ("high", "medium"):
+            add("T1498.002", f["port"], f"UDP {f['port']}: {f['title']}")
 
     tactics = []
     for tac_id, en, tr in TACTICS:
@@ -220,6 +224,13 @@ def scorecard(report) -> dict:
         elif p["port"] not in (80, 443):
             score -= 6
             notes.append(f"{p['port']}/{p.get('service')} gerekli mi?")
+    # v11.0: UDP servisleri (yetkili DNS sunucusu gibi "info" bulgular puan düşürmez)
+    udp_findings = [f for f in report.get("findings", []) if f.get("plugin") == "udp"]
+    udp_penalty = {"high": 30, "medium": 15, "low": 6}
+    for f in udp_findings:
+        if f["severity"] in udp_penalty:
+            score -= udp_penalty[f["severity"]]
+            notes.append(f"{f['port']}/udp {f.get('service', '')}: {f['title']}")
     cats.append(("exposure", "Ağ maruziyeti", 0.30, score, notes))
 
     # Yama düzeyi
@@ -276,6 +287,9 @@ def scorecard(report) -> dict:
     elif open_ports & CRITICAL_EXPOSURE:
         grade = _cap(grade, "C")
         caps.append("Veritabanı / dosya paylaşımı / uzak masaüstü dışarıya açık olduğu için not en fazla C olabilir.")
+    elif any(f["severity"] == "high" for f in udp_findings):
+        grade = _cap(grade, "C")
+        caps.append("Amplifikasyona açık UDP servisi (açık DNS çözümleyici / Memcached) bulunduğu için not en fazla C olabilir.")
     return {"score": overall, "grade": grade, "categories": categories, "caps": caps}
 
 

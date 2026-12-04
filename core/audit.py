@@ -26,6 +26,7 @@ ACTIONS = {
     "plan_checkout": "Plan değiştirildi",
     "plan_cancel": "Abonelik iptal edildi",
     "payment_paid": "Ödeme alındı",
+    "bank_order": "Havale siparişi oluşturuldu",
     "payment_failed": "Ödeme başarısız",
     "payment_bad_hash": "Geçersiz ödeme bildirimi",
     "password_reset_request": "Şifre sıfırlama istendi",
@@ -34,6 +35,20 @@ ACTIONS = {
     "monitor_delete": "İzleme görevi silindi",
     "share_create": "Rapor paylaşıma açıldı",
     "target_email_claim": "Alan adı kurumsal e-postayla eklendi",
+    "twofa_enabled": "İki adımlı doğrulama açıldı",
+    "twofa_disabled": "İki adımlı doğrulama kapatıldı",
+    "twofa_login": "İki adımlı doğrulamayla giriş",
+    "twofa_failed": "Hatalı iki adımlı doğrulama kodu",
+    "twofa_recovery_new": "Yeni kurtarma kodları üretildi",
+    "org_created": "Şirket çalışma alanı oluşturuldu",
+    "org_invite": "Şirkete davet gönderildi",
+    "org_join": "Şirkete katılındı",
+    "org_role": "Şirket rolü değişti",
+    "org_member_removed": "Şirketten çıkarıldı / ayrıldı",
+    "org_2fa_policy": "Şirket 2FA politikası değişti",
+    "org_dissolved": "Şirket çalışma alanı kapatıldı",
+    "target_shared": "Hedef şirketle paylaşıldı",
+    "target_unshared": "Hedef şirket paylaşımından çıkarıldı",
     "share_revoke": "Rapor paylaşımı kapatıldı",
     "admin_report_view": "Yönetimden rapor görüntülendi",
     "admin_role": "Yönetici rolü değişti",
@@ -51,13 +66,22 @@ def _now():
 
 def log(action: str, user_id=None, actor_id=None, detail: str = "", ip: str = ""):
     """Bir olayı kaydeder. Kayıt hatası asıl isteği asla bozmamalı."""
+    now = _now()
+    actor = actor_id if actor_id is not None else user_id
+    detail, ip = (detail or "")[:300], (ip or "")[:64]
     try:
         with closing(get_db_connection()) as conn, conn:
             conn.execute(
                 "INSERT INTO audit_log (user_id, actor_id, action, detail, ip, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (user_id, actor_id if actor_id is not None else user_id, action, (detail or "")[:300],
-                 (ip or "")[:64], _now()),
+                (user_id, actor, action, detail, ip, now),
             )
+    except Exception:  # noqa: BLE001
+        pass
+    # v11.0: SIEM'e gerçek zamanlı gönderim (SYSLOG_HOST tanımlıysa); veritabanı yazılamasa bile olay iletilir
+    try:
+        from core import siem
+
+        siem.audit_event(action, user_id, actor, detail, ip, now)
     except Exception:  # noqa: BLE001
         pass
 

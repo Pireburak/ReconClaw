@@ -14,10 +14,11 @@ web tarayıcısı üzerinden kullanılan bir siber güvenlik yazılım hizmetidi
         ek kargo veya teslim ücreti yoktur.</li>
     <li>Türkiye'den ödemeler TL, yurt dışından ödemeler EUR cinsinden alınır. Yurt dışı fiyatı, ilgili TL fiyatı esas
         alınarak güncel kurla hesaplanır.</li>
-    <li>Ödeme yalnızca kredi / banka kartıyla, PayTR güvenli ödeme sayfasında tek çekimle alınır.</li>
+    {% if company.bank %}<li>Ödeme, Satıcı banka hesabına (IBAN) havale / EFT ile, siparişe özel referans kodu açıklamaya yazılarak alınır.</li>
+    {% else %}<li>Ödeme yalnızca kredi / banka kartıyla, PayTR güvenli ödeme sayfasında tek çekimle alınır.</li>{% endif %}
 </ul>
 <h2>4. İfa</h2>
-<p>Hizmet, ödeme onayından sonra Alıcı'nın hesabında anında etkinleşir ve seçilen dönem (30 veya 365 gün) boyunca geçerlidir.
+<p>Hizmet, ödeme onayından sonra{% if company.bank %} (havale / EFT'de ödemenin hesaba geçtiği Satıcı tarafından onaylanınca, en geç 2 iş günü){% endif %} Alıcı'nın hesabında {% if not company.bank %}anında {% endif %}etkinleşir ve seçilen dönem (30 veya 365 gün) boyunca geçerlidir.
 Abonelik otomatik yenilenmez.</p>
 <h2>5. Cayma hakkı</h2>
 <p>Elektronik ortamda anında ifa edilen hizmet niteliğinde olduğundan, Yönetmeliğin 15/1-(ğ) maddesi uyarınca <b>cayma hakkı

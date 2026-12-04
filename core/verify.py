@@ -128,7 +128,7 @@ def _now():
 def list_targets(user_id):
     with closing(get_db_connection()) as conn:
         rows = conn.execute(
-            "SELECT id, host, token, method, verified_at, created_at FROM targets WHERE user_id = ? ORDER BY id",
+            "SELECT id, host, token, method, verified_at, created_at, org_id FROM targets WHERE user_id = ? ORDER BY id",
             (user_id,)).fetchall()
     return [dict(r) for r in rows]
 
@@ -219,6 +219,34 @@ def _is_ip(host: str) -> bool:
         return False
 
 
+def covers(row, target: str) -> bool:
+    """Doğrulanmış bir hedef kaydı (host, method) verilen hedefi kapsıyor mu?
+    Tam eşleşme her yöntemde geçerli. DNS veya kurumsal e-postayla doğrulanmış alan adı, alt alan adlarını
+    da kapsar (www.firma.com, mail.firma.com). Dosya yöntemi yalnızca o sunucuyu kanıtladığı için kapsamaz."""
+    try:
+        host = normalize_target(target)
+    except ValueError:
+        return False
+    return row["host"] == host or (row["method"] in ("dns", "email") and not _is_ip(host)
+                                   and host.endswith("." + row["host"]))
+
+
+def authorized_rows(user_id) -> list:
+    """Kullanıcının tarayabileceği doğrulanmış hedefler: kendi hedefleri + (v10.0) şirketiyle paylaşılanlar.
+    Şirket hedefleri yalnızca tarama yetkili rollere (sahip, güvenlik sorumlusu) açılır; şirket 2FA zorunlu
+    tutuyorsa iki adımlı doğrulaması kapalı üye şirket hedeflerini kullanamaz."""
+    with closing(get_db_connection()) as conn:
+        return conn.execute(
+            "SELECT host, method FROM targets WHERE user_id = ? AND verified_at IS NOT NULL "
+            "UNION "
+            "SELECT t.host, t.method FROM targets t "
+            "JOIN org_members m ON m.org_id = t.org_id AND m.user_id = ? AND m.role IN ('owner', 'security') "
+            "JOIN orgs o ON o.id = t.org_id "
+            "JOIN users u ON u.id = m.user_id "
+            "WHERE t.verified_at IS NOT NULL AND (o.require_2fa = 0 OR u.totp_enabled = 1)",
+            (user_id, user_id)).fetchall()
+
+
 def ensure_allowed(user_id, target: str):
     """REQUIRE_TARGET_VERIFICATION açıksa hedefin doğrulanmış olmasını şart koşar."""
     if not config.REQUIRE_TARGET_VERIFICATION:
@@ -226,13 +254,6 @@ def ensure_allowed(user_id, target: str):
     host = normalize_target(target)
     if host in ALWAYS_ALLOWED:
         return
-    with closing(get_db_connection()) as conn:
-        rows = conn.execute("SELECT host, method FROM targets WHERE user_id = ? AND verified_at IS NOT NULL",
-                            (user_id,)).fetchall()
-    # Tam eşleşme her yöntemde geçerli. DNS veya kurumsal e-postayla doğrulanmış alan adı, alt alan adlarını
-    # da kapsar (www.firma.com, mail.firma.com). Dosya yöntemi yalnızca o sunucuyu kanıtladığı için kapsamaz.
-    ok = any(r["host"] == host or (r["method"] in ("dns", "email") and not _is_ip(host)
-                                   and host.endswith("." + r["host"])) for r in rows)
-    if not ok:
+    if not any(covers(r, host) for r in authorized_rows(user_id)):
         raise VerifyError(f"{host} doğrulanmış hedefleriniz arasında değil. Bu sunucuda yalnızca sahipliği "
                           f"kanıtlanmış hedefler taranabilir (Abonelik → Doğrulanmış hedefler).")

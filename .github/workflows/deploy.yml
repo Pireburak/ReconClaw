@@ -24,8 +24,12 @@ jobs:
           COMPANY_TAX_NO: ${{ secrets.COMPANY_TAX_NO }}
           COMPANY_MERSIS: ${{ secrets.COMPANY_MERSIS }}
           COMPANY_KEP: ${{ secrets.COMPANY_KEP }}
+          BANK_IBAN: ${{ secrets.BANK_IBAN }}                  # havale / EFT ile ödeme (TL hesabı)
+          BANK_IBAN_EUR: ${{ secrets.BANK_IBAN_EUR }}          # isteğe bağlı, yurt dışı (EUR) ödemeler
+          BANK_ACCOUNT_NAME: ${{ secrets.BANK_ACCOUNT_NAME }}  # hesap sahibinin adı soyadı / unvanı
+          BANK_NAME: ${{ secrets.BANK_NAME }}
         with:
-          envs: OWNER_EMAIL,COMPANY_TITLE,COMPANY_ADDRESS,COMPANY_PHONE,COMPANY_EMAIL,COMPANY_TAX_OFFICE,COMPANY_TAX_NO,COMPANY_MERSIS,COMPANY_KEP
+          envs: OWNER_EMAIL,COMPANY_TITLE,COMPANY_ADDRESS,COMPANY_PHONE,COMPANY_EMAIL,COMPANY_TAX_OFFICE,COMPANY_TAX_NO,COMPANY_MERSIS,COMPANY_KEP,BANK_IBAN,BANK_IBAN_EUR,BANK_ACCOUNT_NAME,BANK_NAME
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
@@ -44,8 +48,8 @@ jobs:
               sed -i '/^OWNER_EMAIL=/d' .env
               echo "OWNER_EMAIL=${OWNER_EMAIL}" >> .env
             fi
-            # Satıcı/şirket bilgileri: her secret için .env satırını tazele (secret boşsa satır silinir)
-            for kv in COMPANY_TITLE COMPANY_ADDRESS COMPANY_PHONE COMPANY_EMAIL COMPANY_TAX_OFFICE COMPANY_TAX_NO COMPANY_MERSIS COMPANY_KEP; do
+            # Satıcı/şirket ve banka (havale) bilgileri: her secret için .env satırını tazele (secret boşsa satır silinir)
+            for kv in COMPANY_TITLE COMPANY_ADDRESS COMPANY_PHONE COMPANY_EMAIL COMPANY_TAX_OFFICE COMPANY_TAX_NO COMPANY_MERSIS COMPANY_KEP BANK_IBAN BANK_IBAN_EUR BANK_ACCOUNT_NAME BANK_NAME; do
               sed -i "/^${kv}=/d" .env
               val="$(printenv "$kv" || true)"
               if [ -n "$val" ]; then

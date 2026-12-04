@@ -90,6 +90,10 @@ $("authForm").addEventListener("submit", async (event) => {
             window.location.href = '/eposta-dogrula';
             return;
         }
+        if (data.two_factor_required) {
+            window.location.href = '/iki-adim';
+            return;
+        }
         if (!res.ok) {
             const detail = Array.isArray(data.detail) ? data.detail.map((d) => d.msg).join(", ") : data.detail;
             throw new Error(detail || `HTTP ${res.status}`);

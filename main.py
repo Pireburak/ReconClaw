@@ -5,6 +5,7 @@ import io
 import ipaddress
 import os
 import secrets
+import sqlite3
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
@@ -21,17 +22,17 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from core import admin, ai, audit, auth, captcha, config, intel, mailer, monitor, oauth, paytr, plans, pricing, recon, verify
-from core import email_verification
+from core import bank, email_verification, orgs, siem, totp, udp
 from core.db_manager import (
     db_ok, delete_scans, get_recent_scans, get_scan_report, get_share_token, get_shared_report, get_user_reports,
     init_db, save_scan, set_share_token,
 )
-from core.engine import COMMON_PORTS, AsyncScanner, RiskAnalyzer
+from core.engine import COMMON_PORTS, AsyncScanner, RiskAnalyzer, risk_level
 from core.insights import build_stats, compare_reports
-from core.plugins import available_plugins, enabled_names, run_plugins
+from core.plugins import SEVERITY_WEIGHTS, available_plugins, enabled_names, run_plugins
 
-VERSION = "9.1"
-CODENAME = "Cortex"
+VERSION = "10.0"
+CODENAME = "Bastion"
 STARTED_AT = time.time()
 
 
@@ -104,7 +105,8 @@ def _same_origin(request: Request) -> bool:
 @app.middleware("http")
 async def csrf_guard(request: Request, call_next):
     if (request.method in UNSAFE_METHODS and
-            (auth.SESSION_COOKIE in request.cookies or email_verification.COOKIE in request.cookies)
+            (auth.SESSION_COOKIE in request.cookies or email_verification.COOKIE in request.cookies
+             or totp.PENDING_COOKIE in request.cookies)
             and not _same_origin(request)):
         return JSONResponse({"detail": "Geçersiz istek kaynağı (CSRF koruması)."}, status_code=403)
     return await call_next(request)
@@ -143,6 +145,9 @@ async def plan_error_handler(request: Request, exc: plans.PlanError):
 @app.exception_handler(admin.AdminError)
 @app.exception_handler(monitor.MonitorError)
 @app.exception_handler(recon.ReconError)
+@app.exception_handler(totp.TwoFactorError)
+@app.exception_handler(orgs.OrgError)
+@app.exception_handler(bank.BankError)
 async def bad_request_handler(request: Request, exc: Exception):
     return JSONResponse({"detail": str(exc)}, status_code=400)
 
@@ -226,6 +231,29 @@ def start_session(response: Response, request: Request, user_id: int, remember: 
     )
 
 
+def two_factor_enabled(user_id) -> bool:
+    user = auth.get_user(user_id)
+    return bool(user and user["totp_enabled"])
+
+
+def begin_two_factor(request: Request, response: Response, user_id: int, remember: bool, method: str):
+    """v10.0: 2FA açık hesapta parola / sosyal giriş / e-posta kodu tek başına oturum açmaz.
+    Kısa ömürlü bekleyen giriş çerezi verilir; /iki-adim sayfasında kod girilince oturum açılır."""
+    token = totp.start_pending(user_id, remember, method)
+    response.set_cookie(totp.PENDING_COOKIE, token, max_age=totp.PENDING_MINUTES * 60,
+                        httponly=True, secure=config.COOKIE_SECURE, samesite="lax", path="/")
+    auth.delete_session(request.cookies.get(auth.SESSION_COOKIE))
+    response.delete_cookie(auth.SESSION_COOKIE, path="/")
+    response.headers["Cache-Control"] = "no-store"
+
+
+def session_user(request: Request):
+    """Hesap güvenliği ve şirket yönetimi yalnızca tarayıcı oturumuyla yapılır (API anahtarıyla yapılamaz)."""
+    if _bearer(request):
+        raise HTTPException(status_code=403, detail="Bu işlem API anahtarıyla yapılamaz; oturum açarak yapın.")
+    return current_user(request)
+
+
 def is_public_ip(ip: str) -> bool:
     return ipaddress.ip_address(ip).is_global
 
@@ -287,6 +315,7 @@ def company_info(request: Request) -> dict:
         "tax_no": config.COMPANY_TAX_NO, "mersis": config.COMPANY_MERSIS, "kep": config.COMPANY_KEP,
         "site": _site_url(request), "year": datetime.now().year, "updated": LEGAL_UPDATED,
         "payment": paytr.enabled(),
+        "bank": bank.enabled() and not paytr.enabled(),   # havale / EFT ile ödeme (PayTR yoksa)
     }
 
 
@@ -504,10 +533,13 @@ async def confirm_email(body: EmailVerificationCode, request: Request, response:
         raise HTTPException(status_code=429, detail='Çok fazla deneme. Birkaç dakika sonra tekrar deneyin.')
     user_id, remember = await run_in_threadpool(email_verification.consume,
                                                request.cookies.get(email_verification.COOKIE), body.code, body.password)
-    start_session(response, request, user_id, remember)
     response.delete_cookie(email_verification.COOKIE, path='/')
     response.headers['Cache-Control'] = 'no-store'
     audit.log('email_verified', user_id, ip=client_ip(request))
+    if two_factor_enabled(user_id):
+        begin_two_factor(request, response, user_id, remember, 'email')
+        return {'ok': True, 'two_factor_required': True, 'redirect': '/iki-adim'}
+    start_session(response, request, user_id, remember)
     return {'ok': True}
 
 
@@ -552,6 +584,9 @@ async def login(body: Credentials, request: Request, response: Response):
         raise
     if email_verification.required(auth.get_user(user_id)):
         return await begin_email_verification(request, user_id, body.remember, resume=True)
+    if two_factor_enabled(user_id):
+        begin_two_factor(request, response, user_id, body.remember, "password")
+        return {"ok": True, "two_factor_required": True, "redirect": "/iki-adim"}
     start_session(response, request, user_id, body.remember)
     audit.log("login", user_id, ip=client_ip(request))
     return {"ok": True, "user": auth.public_user(auth.get_user(user_id))}
@@ -650,6 +685,10 @@ async def oauth_callback(provider: str, request: Request):
         response.status_code = 303
         response.headers['Location'] = '/eposta-dogrula'
         return response
+    if two_factor_enabled(user_id):
+        response = RedirectResponse("/iki-adim", status_code=303)
+        begin_two_factor(request, response, user_id, True, provider)
+        return response
     response = RedirectResponse("/", status_code=303)
     start_session(response, request, user_id)
     audit.log("oauth_login", user_id, detail=provider, ip=client_ip(request))
@@ -690,6 +729,199 @@ async def change_password(body: PasswordChange, request: Request, user=Depends(c
     # Parola değişince diğer cihazlardaki oturumlar kapatılır
     auth.delete_other_sessions(user["id"], request.cookies.get(auth.SESSION_COOKIE))
     audit.log("password_change", user["id"], ip=client_ip(request))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- v10.0 iki adımlı doğrulama
+class TwoFactorCode(BaseModel):
+    code: str = Field(..., min_length=6, max_length=20)
+
+
+@app.get("/iki-adim", include_in_schema=False)
+async def two_factor_page(request: Request):
+    pending = await run_in_threadpool(totp.pending, request.cookies.get(totp.PENDING_COOKIE))
+    if pending is None:
+        return RedirectResponse("/login", status_code=303)
+    name, domain = pending["email"].split("@", 1)
+    response = templates.TemplateResponse(request, "two_factor.html", {
+        "title": "ReconClaw | İki adımlı doğrulama", "email_hint": name[:1] + "***@" + domain,
+        "version": VERSION, "codename": CODENAME, "company": company_info(request),
+    })
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return response
+
+
+@app.post("/auth/2fa", tags=["auth"])
+async def two_factor_login(body: TwoFactorCode, request: Request, response: Response):
+    if not login_limiter.allow(("2fa", client_ip(request)), 20):
+        raise HTTPException(status_code=429, detail="Çok fazla deneme. Birkaç dakika sonra tekrar deneyin.")
+    pending_token = request.cookies.get(totp.PENDING_COOKIE)
+    try:
+        user_id, remember, method, kind = await run_in_threadpool(totp.complete_pending, pending_token, body.code)
+    except totp.TwoFactorError:
+        pending = await run_in_threadpool(totp.pending, pending_token)
+        audit.log("twofa_failed", pending["user_id"] if pending else None, ip=client_ip(request))
+        raise
+    response.delete_cookie(totp.PENDING_COOKIE, path="/")
+    start_session(response, request, user_id, remember)
+    audit.log("twofa_login", user_id, detail=f"{method} · {'kurtarma kodu' if kind == 'recovery' else 'uygulama kodu'}",
+              ip=client_ip(request))
+    return {"ok": True, "recovery_used": kind == "recovery"}
+
+
+@app.get("/api/me/2fa", tags=["account"])
+async def two_factor_status(user=Depends(session_user)):
+    return totp.status(user)
+
+
+@app.post("/api/me/2fa/setup", tags=["account"])
+async def two_factor_setup(user=Depends(session_user)):
+    return await run_in_threadpool(totp.begin_setup, user)
+
+
+@app.post("/api/me/2fa/enable", tags=["account"])
+async def two_factor_enable(body: TwoFactorCode, request: Request, user=Depends(session_user)):
+    codes = await run_in_threadpool(totp.enable, user["id"], body.code)
+    # Diğer cihazlardaki oturumlar 2FA olmadan açılmıştı: kapatılır
+    auth.delete_other_sessions(user["id"], request.cookies.get(auth.SESSION_COOKIE))
+    audit.log("twofa_enabled", user["id"], ip=client_ip(request))
+    return {"ok": True, "recovery_codes": codes}
+
+
+@app.post("/api/me/2fa/disable", tags=["account"])
+async def two_factor_disable(body: TwoFactorCode, request: Request, user=Depends(session_user)):
+    m = orgs.membership(user["id"])
+    if m and m["require_2fa"] and m["role"] == "owner":
+        raise HTTPException(status_code=400, detail="Şirketinizde iki adımlı doğrulama zorunlu. Önce zorunluluğu kaldırın.")
+    await run_in_threadpool(totp.disable, user["id"], body.code)
+    audit.log("twofa_disabled", user["id"], ip=client_ip(request))
+    return {"ok": True}
+
+
+@app.post("/api/me/2fa/recovery", tags=["account"])
+async def two_factor_recovery(body: TwoFactorCode, request: Request, user=Depends(session_user)):
+    codes = await run_in_threadpool(totp.regenerate_recovery, user["id"], body.code)
+    audit.log("twofa_recovery_new", user["id"], ip=client_ip(request))
+    return {"recovery_codes": codes}
+
+
+# ---------------------------------------------------------------- v10.0 şirket çalışma alanı
+class OrgCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=80)
+
+
+class OrgInvite(BaseModel):
+    email: str = Field(..., max_length=254)
+    role: Literal["security", "auditor"] = "security"
+
+
+class OrgSettings(BaseModel):
+    require_2fa: bool
+
+
+class OrgRole(BaseModel):
+    role: Literal["security", "auditor"]
+
+
+class InviteAccept(BaseModel):
+    token: str = Field(..., min_length=20, max_length=100)
+
+
+class ShareTarget(BaseModel):
+    share: bool
+
+
+@app.get("/api/org", tags=["org"])
+async def org_detail(user=Depends(current_user)):
+    return {"org": await run_in_threadpool(orgs.detail, user)}
+
+
+@app.post("/api/org", tags=["org"])
+async def org_create(body: OrgCreate, request: Request, user=Depends(session_user)):
+    org = await run_in_threadpool(orgs.create, user, body.name)
+    audit.log("org_created", user["id"], detail=org["name"], ip=client_ip(request))
+    return {"org": org}
+
+
+@app.patch("/api/org", tags=["org"])
+async def org_settings(body: OrgSettings, request: Request, user=Depends(session_user)):
+    await run_in_threadpool(orgs.set_require_2fa, user, body.require_2fa)
+    audit.log("org_2fa_policy", user["id"], detail="zorunlu" if body.require_2fa else "isteğe bağlı", ip=client_ip(request))
+    return {"org": await run_in_threadpool(orgs.detail, user)}
+
+
+@app.delete("/api/org", tags=["org"])
+async def org_dissolve(request: Request, user=Depends(session_user)):
+    await run_in_threadpool(orgs.dissolve, user)
+    audit.log("org_dissolved", user["id"], ip=client_ip(request))
+    return {"org": None}
+
+
+@app.post("/api/org/invites", tags=["org"])
+async def org_invite(body: OrgInvite, request: Request, user=Depends(session_user)):
+    token = await run_in_threadpool(orgs.invite, user, body.email, body.role)
+    email = body.email.strip().lower()
+    link = f"{_site_url(request)}/davet?t={token}"
+    sent = False
+    if mailer.enabled():
+        org = orgs.membership(user["id"])
+        text = (f"Merhaba,\n\n{user['name'] or user['email']} sizi ReconClaw'da \"{org['name']}\" şirket çalışma "
+                f"alanına {orgs.ROLE_LABELS[body.role].lower()} olarak davet etti.\n\n"
+                f"Daveti kabul etmek için (7 gün geçerli):\n{link}\n\n"
+                f"Daveti {email} adresiyle giriş yaparak kabul edebilirsiniz.\n— {config.COMPANY_NAME}")
+        sent = await run_in_threadpool(mailer.send, email, "ReconClaw şirket daveti", text)
+    audit.log("org_invite", user["id"], detail=f"{email} · {body.role}", ip=client_ip(request))
+    return {"link": link, "emailed": sent}
+
+
+@app.delete("/api/org/invites/{invite_id}", tags=["org"])
+async def org_invite_cancel(invite_id: int, user=Depends(session_user)):
+    await run_in_threadpool(orgs.cancel_invite, user, invite_id)
+    return {"org": await run_in_threadpool(orgs.detail, user)}
+
+
+@app.get("/davet", include_in_schema=False)
+async def invite_page(request: Request, t: str = ""):
+    info = await run_in_threadpool(orgs.invite_info, t[:100]) if len(t) >= 20 else None
+    response = _public(request, "invite.html", "Şirket daveti", token=t[:100], invite=info,
+                       role_label=orgs.ROLE_LABELS.get(info["role"], "") if info else "")
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Robots-Tag"] = "noindex"
+    return response
+
+
+@app.post("/api/org/accept", tags=["org"])
+async def org_accept(body: InviteAccept, request: Request, user=Depends(session_user)):
+    org = await run_in_threadpool(orgs.accept, user, body.token)
+    audit.log("org_join", user["id"], detail=f"{org['name']} · {org['role']}", ip=client_ip(request))
+    return {"org": org}
+
+
+@app.patch("/api/org/members/{member_id}", tags=["org"])
+async def org_member_role(member_id: int, body: OrgRole, request: Request, user=Depends(session_user)):
+    await run_in_threadpool(orgs.set_role, user, member_id, body.role)
+    audit.log("org_role", member_id, user["id"], detail=body.role, ip=client_ip(request))
+    return {"org": await run_in_threadpool(orgs.detail, user)}
+
+
+@app.delete("/api/org/members/{member_id}", tags=["org"])
+async def org_member_remove(member_id: int, request: Request, user=Depends(session_user)):
+    await run_in_threadpool(orgs.remove_member, user, member_id)
+    audit.log("org_member_removed", member_id, user["id"], ip=client_ip(request))
+    return {"org": await run_in_threadpool(orgs.detail, auth.get_user(user["id"]))}
+
+
+@app.get("/api/org/scans", tags=["org"])
+async def org_scans(limit: int = 50, user=Depends(current_user)):
+    return await run_in_threadpool(orgs.scans, user, limit)
+
+
+@app.post("/api/targets/{target_id}/share", tags=["org"])
+async def share_target(target_id: int, body: ShareTarget, request: Request, user=Depends(session_user)):
+    await run_in_threadpool(orgs.share_target, user, target_id, body.share)
+    audit.log("target_shared" if body.share else "target_unshared", user["id"], detail=f"#{target_id}",
+              ip=client_ip(request))
     return {"ok": True}
 
 
@@ -738,9 +970,20 @@ class ScanRequest(BaseModel):
     timeout: float = Field(1.0, ge=0.2, le=5.0)
     # Açık portlarda `plugins` dosyasındaki eklentileri çalıştır
     plugins: bool = True
+    # v11.0: UDP servis taraması (DNS, NTP, SSDP, Memcached); Pro ve üzeri
+    udp: bool = False
 
 
-async def run_scan(user, target: str, max_port: int | None = None, timeout: float = 1.0, use_plugins: bool = True) -> dict:
+class BatchScanRequest(BaseModel):
+    targets: list[str] = Field(..., min_length=1, max_length=10)
+    max_port: int | None = Field(None, ge=1, le=65535)
+    timeout: float = Field(1.0, ge=0.2, le=5.0)
+    plugins: bool = True
+    udp: bool = False
+
+
+async def run_scan(user, target: str, max_port: int | None = None, timeout: float = 1.0, use_plugins: bool = True,
+                   use_udp: bool = False) -> dict:
     """Tarama hattı: kota → hedef doğrulama → DNS → port tarama → eklentiler → risk analizi → kayıt.
     Hem /api/scan hem de sürekli izleme zamanlayıcısı bu fonksiyonu kullanır."""
     global active_scans
@@ -770,9 +1013,19 @@ async def run_scan(user, target: str, max_port: int | None = None, timeout: floa
         findings = []
         if use_plugins and plan.plugins and result.open_ports:
             findings = await run_plugins(result.target, result.ip, result.open_ports, timeout=max(timeout, 3.0))
+        # v11.0: UDP servisleri (DNS / NTP / SSDP / Memcached), eklentilerin açık olduğu planlarda
+        udp_findings = await udp.scan(result.ip) if use_udp and plan.plugins else []
     finally:
         active_scans -= 1
     analysis = RiskAnalyzer.analyze(result.open_ports, findings)
+    if udp_findings:
+        udp_weight = sum(SEVERITY_WEIGHTS.get(f["severity"], 0) for f in udp_findings)
+        analysis["score"] = min(100, analysis["score"] + udp_weight)
+        analysis["level"] = risk_level(analysis["score"])
+        analysis["findings"] = analysis["findings"] + udp_findings
+        for f in udp_findings:
+            if f["severity"] in ("high", "medium"):
+                analysis["recommendations"].append(f"UDP {f['port']} ({f['service']}): {f['detail']}")
 
     report = {
         "success": True,
@@ -788,6 +1041,9 @@ async def run_scan(user, target: str, max_port: int | None = None, timeout: floa
         "recommendations": analysis["recommendations"],
         "findings": analysis["findings"],
         "analysis": analysis["ports"],
+        "udp": [{"port": f["port"], "service": f["service"], "severity": f["severity"], "title": f["title"]}
+                for f in udp_findings],
+        "udp_scanned": bool(use_udp and plan.plugins),
     }
     report["scan_id"] = await run_in_threadpool(save_scan, report, user["id"])
     await run_in_threadpool(plans.record_scan, user["id"])
@@ -805,7 +1061,34 @@ def enforce_rate(user, plan):
 @app.post("/api/scan", tags=["scan"])
 async def scan(req: ScanRequest, user=Depends(current_user)):
     enforce_rate(user, plans.check_scan_quota(user, req.max_port))
-    return await run_scan(user, req.target, req.max_port, req.timeout, req.plugins)
+    return await run_scan(user, req.target, req.max_port, req.timeout, req.plugins, req.udp)
+
+
+@app.post("/api/scan/batch", tags=["scan"])
+async def scan_batch(req: BatchScanRequest, user=Depends(current_user)):
+    """v11.0: birden çok hedefi sırayla tarar (en fazla 10). Her hedef ayrı ayrı yetki, kota ve hız
+    sınırından geçer; biri reddedilirse diğerleri yine taranır."""
+    results = []
+    for target in list(dict.fromkeys(t.strip() for t in req.targets if t.strip())):
+        try:
+            enforce_rate(user, plans.check_scan_quota(user, req.max_port))
+            report = await run_scan(user, target, req.max_port, req.timeout, req.plugins, req.udp)
+            results.append({"target": target, "ok": True, "scan_id": report["scan_id"], "risk": report["overall_risk"],
+                            "level": report["risk_level"]["label"], "open": report["total_open"],
+                            "udp": len(report["udp"])})
+        except HTTPException as exc:
+            results.append({"target": target, "ok": False, "error": exc.detail if isinstance(exc.detail, str) else "Reddedildi"})
+        except plans.PlanError as exc:
+            results.append({"target": target, "ok": False, "error": str(exc)})
+    return {"results": results, "scanned": sum(r["ok"] for r in results)}
+
+
+@app.get("/api/events", tags=["siem"])
+async def export_events(since: str = "", limit: int = 500, user=Depends(current_user)):
+    """v11.0: SIEM için olay dışa aktarımı (NDJSON). Hesabın denetim kayıtları ve izleme alarmları;
+    API anahtarıyla (Pro Max+) Elastic / Splunk / Wazuh gibi sistemlere periyodik çekilebilir."""
+    lines = await run_in_threadpool(siem.export_user_events, user["id"], since[:19], max(1, min(limit, 5000)))
+    return Response("".join(lines), media_type="application/x-ndjson")
 
 
 @app.get("/api/history", tags=["scan"])
@@ -816,6 +1099,8 @@ async def history(limit: int = 20, q: str = "", user=Depends(current_user)):
 @app.get("/api/scans/{scan_id}", tags=["scan"])
 async def scan_detail(scan_id: int, user=Depends(current_user)):
     report = await run_in_threadpool(get_scan_report, scan_id, user["id"])
+    if report is None:  # v10.0: şirket arkadaşının şirket alan adına yaptığı tarama (salt-okunur)
+        report = await run_in_threadpool(orgs.shared_report, user, scan_id)
     if report is None:
         raise HTTPException(status_code=404, detail="Tarama raporu bulunamadı.")
     return report
@@ -964,9 +1249,12 @@ class TargetRequest(BaseModel):
 
 
 def payment_mode() -> str:
-    """paytr: gerçek ödeme · demo: kartsız deneme · off: ödeme altyapısı henüz yok (ücretli planlar satılmaz)."""
+    """paytr: kartla ödeme · bank: havale / EFT (sahip onaylar) · demo: kartsız deneme ·
+    off: ödeme altyapısı yok (ücretli planlar satılmaz)."""
     if paytr.enabled():
         return "paytr"
+    if bank.enabled():
+        return "bank"
     return "demo" if config.DEMO_PAYMENTS else "off"
 
 
@@ -1008,6 +1296,8 @@ async def billing_checkout(body: CheckoutRequest, request: Request, user=Depends
                                                     "göre hesaplanır. Lütfen birkaç dakika sonra tekrar deneyin.")
     if paytr.enabled() and body.plan != "free":
         return await paytr_checkout(body, request, user, region)
+    if payment_mode() == "bank" and body.plan != "free":
+        return await bank_checkout(body, request, user, region)
     if payment_mode() == "off" and body.plan != "free":
         raise HTTPException(status_code=503, detail="Ücretli planlar çok yakında satışta. Şimdilik Free plan ile devam edebilirsiniz.")
     result = await run_in_threadpool(plans.checkout, user["id"], body.plan, body.period, region)
@@ -1015,6 +1305,40 @@ async def billing_checkout(body: CheckoutRequest, request: Request, user=Depends
               detail=f"{body.plan} · {body.period} · {result['amount']} {result['currency']} ({region['country']})",
               ip=client_ip(request))
     return {**result, **plans.subscription(auth.get_user(user["id"]))}
+
+
+async def bank_checkout(body: CheckoutRequest, request: Request, user, region: dict) -> dict:
+    """Havale / EFT: bekleyen sipariş + referans kodu + IBAN. Plan, sahip / yönetici ödemeyi onaylayınca açılır."""
+    if not body.accept_terms:
+        raise HTTPException(status_code=400, detail="Devam etmek için Ön Bilgilendirme Formu ve Mesafeli Satış "
+                                                    "Sözleşmesi'ni onaylamanız gerekiyor.")
+    if not bank.iban_for(region["currency"]):
+        raise HTTPException(status_code=503, detail="Bulunduğunuz bölgeden havale ile ödeme şu an alınmıyor. "
+                                                    "İletişim sayfasından bize ulaşın.")
+    existing, open_count = await run_in_threadpool(bank.open_order, user["id"], body.plan, body.period)
+    if existing:
+        return bank.instructions(existing)
+    if open_count >= bank.MAX_OPEN_ORDERS:
+        raise HTTPException(status_code=429, detail="Onay bekleyen havale siparişleriniz var. Onaylanmalarını "
+                                                    "bekleyin veya iletişim sayfasından bize yazın.")
+    for _ in range(5):  # referans kodu benzersiz olmalı (çakışma çok düşük olasılık)
+        try:
+            order = await run_in_threadpool(plans.create_pending, user["id"], body.plan, body.period, region,
+                                            "bank", bank.new_reference(user["id"]))
+            break
+        except sqlite3.IntegrityError:
+            continue
+    else:
+        raise HTTPException(status_code=503, detail="Sipariş oluşturulamadı, tekrar deneyin.")
+    order = {**order, "plan": order["plan"].id}
+    audit.log("bank_order", user["id"], detail=f"{order['plan']} · {order['period']} · {order['amount']} "
+                                               f"{order['currency']} · {order['merchant_oid']}", ip=client_ip(request))
+    if mailer.enabled() and config.COMPANY_EMAIL:
+        text = (f"Yeni havale siparişi\n\nMüşteri: {user['email']}\nPlan: {order['plan']} ({order['period']})\n"
+                f"Tutar: {order['amount']} {order['currency']}\nReferans: {order['merchant_oid']}\n\n"
+                f"Ödeme hesaba düşünce Yönetim → Ödemeler bölümünden onaylayın.")
+        await run_in_threadpool(mailer.send, config.COMPANY_EMAIL, f"ReconClaw havale siparişi {order['merchant_oid']}", text)
+    return bank.instructions(order)
 
 
 def _site_url(request: Request) -> str:
@@ -1098,7 +1422,8 @@ async def targets(user=Depends(current_user)):
     return {"targets": verify.list_targets(user["id"]), "limit": plan.targets,
             "required": config.REQUIRE_TARGET_VERIFICATION, "well_known": verify.WELL_KNOWN,
             "always_allowed": sorted(verify.ALWAYS_ALLOWED),
-            "email_domain": verify.email_domain_status(user)}
+            "email_domain": verify.email_domain_status(user),
+            "org_share": (orgs.membership(user["id"]) or {}).get("role") in orgs.SCAN_ROLES}
 
 
 class EmailDomainClaim(BaseModel):
@@ -1298,6 +1623,36 @@ def manager_user(request: Request):
 @app.get("/api/admin/payments", include_in_schema=False)
 async def admin_payments(limit: int = 200, status: str = "", user=Depends(manager_user)):
     return await run_in_threadpool(admin.list_payments, limit, status[:20])
+
+
+class BankDecision(BaseModel):
+    note: str = Field("", max_length=200)
+
+
+@app.post("/api/admin/payments/{payment_id}/confirm", include_in_schema=False)
+async def admin_confirm_bank(payment_id: int, body: BankDecision, request: Request, user=Depends(manager_user)):
+    """Havale hesaba düştü: sipariş ödendi sayılır ve müşterinin planı o an açılır."""
+    row = await run_in_threadpool(admin.bank_payment, payment_id)
+    paid_minor = int(round(row["amount"] * 100))
+    result = await run_in_threadpool(plans.complete_payment, row["merchant_oid"], True, paid_minor,
+                                     f"Havale onaylandı ({user['email']}) {body.note}".strip())
+    audit.log("payment_paid", row["user_id"], user["id"],
+              f"havale · {row['plan']} · {row['amount']} {row['currency']} · {row['merchant_oid']}", client_ip(request))
+    customer = auth.get_user(row["user_id"])
+    if mailer.enabled() and customer:
+        await run_in_threadpool(mailer.send, customer["email"], "ReconClaw ödemeniz onaylandı",
+                                f"Merhaba,\n\n{row['merchant_oid']} referanslı havaleniz onaylandı ve {row['plan']} "
+                                f"planınız etkinleştirildi. Teşekkür ederiz.\n— {config.COMPANY_NAME}")
+    return {"status": result["status"] if result else "unknown"}
+
+
+@app.post("/api/admin/payments/{payment_id}/reject", include_in_schema=False)
+async def admin_reject_bank(payment_id: int, body: BankDecision, request: Request, user=Depends(manager_user)):
+    row = await run_in_threadpool(admin.bank_payment, payment_id)
+    await run_in_threadpool(plans.complete_payment, row["merchant_oid"], False, None,
+                            f"Havale reddedildi ({user['email']}) {body.note}".strip())
+    audit.log("payment_failed", row["user_id"], user["id"], f"havale reddedildi · {row['merchant_oid']}", client_ip(request))
+    return {"status": "failed"}
 
 
 @app.delete("/api/admin/payments/demo", include_in_schema=False)

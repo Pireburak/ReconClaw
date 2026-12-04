@@ -75,6 +75,12 @@ OWNER_EMAIL = env("OWNER_EMAIL").lower()
 # Sürekli izleme görevlerini çalıştıran arka plan zamanlayıcısı
 SCHEDULER_ENABLED = _bool("SCHEDULER_ENABLED", True)
 
+# v11.0: SIEM entegrasyonu. SYSLOG_HOST doluysa denetim olayları ve izleme alarmları RFC 5424 biçiminde,
+# mesaj gövdesi JSON olarak bu syslog sunucusuna (Wazuh, Graylog, Elastic, Splunk vb.) gerçek zamanlı gönderilir.
+SYSLOG_HOST = env("SYSLOG_HOST")
+SYSLOG_PORT = int(env("SYSLOG_PORT", "514") or 514)
+SYSLOG_PROTOCOL = (env("SYSLOG_PROTOCOL", "udp") or "udp").lower()   # udp | tcp
+
 # v8.0: AI Analist. Anahtar yoksa kural tabanlı (çevrimdışı) analist kullanılır.
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY")
 AI_MODEL = env("AI_MODEL", "claude-opus-5-5") or "claude-opus-5-5"
@@ -103,6 +109,14 @@ TRUST_PROXY_IP = _bool("TRUST_PROXY_IP", TRUST_COUNTRY_HEADER)
 # HTTPS ile yayındaki sitede varsayılan olarak KAPALI; aksi halde herkes ücretli planları bedava alır.
 # PayTR bağlıysa bu ayardan bağımsız olarak gerçek ödeme kullanılır.
 DEMO_PAYMENTS = _bool("DEMO_PAYMENTS", not PUBLIC_URL.startswith("https://"))
+
+# v10.0: Havale / EFT ile ödeme. BANK_IBAN doluysa (ve PayTR tanımlı değilse) müşteri plan seçince IBAN,
+# tutar ve kendine özel referans kodu gösterilir; ödeme hesaba düşünce sahip / yönetici Yönetim → Ödemeler'den
+# onaylar ve plan o an açılır. IBAN'ı koda değil .env'ye (GitHub Secrets) yazın.
+BANK_IBAN = env("BANK_IBAN").replace(" ", "").upper()
+BANK_IBAN_EUR = env("BANK_IBAN_EUR").replace(" ", "").upper()   # yurt dışı (Euro) ödemeler için, isteğe bağlı
+BANK_ACCOUNT_NAME = env("BANK_ACCOUNT_NAME")                     # hesap sahibinin adı / unvanı
+BANK_NAME = env("BANK_NAME")                                     # banka adı, ör. Ziraat Bankası
 
 # v9.0: PayTR iFrame API ile gerçek ödeme. Üçü de doluysa demo ödeme kapanır, PayTR açılır.
 # Bilgiler: PayTR Mağaza Paneli → Destek & Kurulum → Entegrasyon Bilgileri

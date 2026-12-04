@@ -7,7 +7,7 @@ kişisel verilerinizi aşağıda açıklanan kapsamda işlemekteyiz.</p>
 <h2>2. İşlenen kişisel veriler</h2>
 <ul>
     <li><b>Kimlik ve iletişim</b>: ad-soyad, e-posta adresi, sosyal giriş kullanılırsa sağlayıcının paylaştığı profil bilgisi.</li>
-    <li><b>Müşteri işlem</b>: abonelik planı, sipariş numarası, ödeme tutarı ve durumu (kart bilgisi işlenmez; ödemeyi PayTR alır).</li>
+    <li><b>Müşteri işlem</b>: abonelik planı, sipariş numarası, ödeme tutarı ve durumu (kart bilgisi işlenmez; {% if company.bank %}havale / EFT ödemelerinde gönderenin adı ve banka açıklaması yalnızca ödemeyi eşleştirmek için kullanılır{% else %}ödemeyi PayTR alır{% endif %}).</li>
     <li><b>İşlem güvenliği</b>: IP adresi, tarayıcı bilgisi, oturum kayıtları, giriş denemeleri ve güvenlik denetim kayıtları.</li>
     <li><b>Hizmet verisi</b>: taradığınız hedefler, tarama sonuçları ve raporlar.</li>
 </ul>
@@ -20,7 +20,7 @@ kişisel verilerinizi aşağıda açıklanan kapsamda işlemekteyiz.</p>
     <li>Talep ve şikâyetlerin yanıtlanması — m.5/2-(f) <i>meşru menfaat</i>.</li>
 </ul>
 <h2>4. Aktarım</h2>
-<p>Kişisel verileriniz yalnızca yukarıdaki amaçlarla sınırlı olarak; ödeme için PayTR Ödeme ve Elektronik Para Kuruluşu A.Ş.'ye,
+<p>Kişisel verileriniz yalnızca yukarıdaki amaçlarla sınırlı olarak; {% if company.bank %}ödemenin alındığı bankaya (havale / EFT),{% else %}ödeme için PayTR Ödeme ve Elektronik Para Kuruluşu A.Ş.'ye,{% endif %}
 barındırma ve bot koruması için altyapı sağlayıcılarımıza (ör. Cloudflare), e-posta gönderimi için e-posta servis
 sağlayıcımıza ve talep halinde yetkili kamu kurumlarına aktarılabilir. Yurt dışında bulunan hizmet sağlayıcılara aktarım
 KVKK m.9'daki şartlara uygun olarak yapılır.</p>

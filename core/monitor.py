@@ -197,6 +197,10 @@ def _save_alerts(user_id, monitor_id, scan_id, target, items):
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             [(user_id, monitor_id, scan_id, target, a["level"], a["title"][:200], (a["detail"] or "")[:500], now)
              for a in items])
+    from core import siem  # v11.0: alarmlar SIEM'e de gider (SYSLOG_HOST tanımlıysa)
+
+    for a in items:
+        siem.alert_event(user_id, target, a["level"], a["title"][:200], (a["detail"] or "")[:500], now)
 
 
 async def send_webhook(url: str, target: str, items: list, scan_id=None):

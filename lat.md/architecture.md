@@ -1,6 +1,6 @@
 # System Architecture
 
-ReconClaw v9.1 Cortex is an asynchronous modular reconnaissance and threat modeling platform designed for high-concurrency scans.
+ReconClaw v10.0 Bastion is an asynchronous modular reconnaissance and threat modeling platform designed for high-concurrency scans.
 
 It processes network targets from user inputs through asynchronous TCP connection routines, rule-based security analyzers, offline and online threat intelligence layers, and reactive event notifications.
 
@@ -15,6 +15,18 @@ Incoming requests arrive at the FastAPI application [[main.py#app]], which handl
 The scanning engine conducts concurrent TCP connect operations bounded by concurrency limits.
 
 Target strings are validated and normalized by [[core/engine.py#normalize_target]] to eliminate URL prefixes and trailing paths. [[core/engine.py#AsyncScanner]] queries DNS records, allocates an asyncio semaphore to protect local file descriptors, and dispatches socket probes against specified ports. Open ports receive banner extraction routines that query server response headers.
+
+### UDP service probes
+
+Optional UDP probing reports only services that answer a harmless, protocol-correct request.
+
+[[core/udp.py#scan]] sends a DNS A query, an NTP client request (mode 3, never monlist), an SSDP M-SEARCH and a read-only Memcached `stats` command. Responders become `udp` findings rated by amplification risk; an open recursive resolver or Memcached is high. Credential-guessing probes such as SNMP communities are deliberately excluded.
+
+### Batch scanning
+
+Several targets can be scanned in one request, each passing the full single-scan pipeline.
+
+`POST /api/scan/batch` in `main.py` runs up to ten deduplicated targets sequentially through ownership verification, quota and rate limits; a rejected target is reported without stopping the others.
 
 ## Data storage architecture
 
