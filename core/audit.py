@@ -65,13 +65,22 @@ def _now():
 
 def log(action: str, user_id=None, actor_id=None, detail: str = "", ip: str = ""):
     """Bir olayı kaydeder. Kayıt hatası asıl isteği asla bozmamalı."""
+    now = _now()
+    actor = actor_id if actor_id is not None else user_id
+    detail, ip = (detail or "")[:300], (ip or "")[:64]
     try:
         with closing(get_db_connection()) as conn, conn:
             conn.execute(
                 "INSERT INTO audit_log (user_id, actor_id, action, detail, ip, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (user_id, actor_id if actor_id is not None else user_id, action, (detail or "")[:300],
-                 (ip or "")[:64], _now()),
+                (user_id, actor, action, detail, ip, now),
             )
+    except Exception:  # noqa: BLE001
+        pass
+    # v11.0: SIEM'e gerçek zamanlı gönderim (SYSLOG_HOST tanımlıysa); veritabanı yazılamasa bile olay iletilir
+    try:
+        from core import siem
+
+        siem.audit_event(action, user_id, actor, detail, ip, now)
     except Exception:  # noqa: BLE001
         pass
 

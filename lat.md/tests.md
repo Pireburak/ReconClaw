@@ -63,3 +63,15 @@ Test suites [[tests/test_auth.py]] and [[tests/test_admin.py]] validate role-bas
 Ownership tests confirm only proven domains can be scanned.
 
 [[tests/test_email_domain.py]] covers corporate email domain claims and subdomain coverage, rejection of free-mail and public-sector domains, isolation between users, DNS-vs-file subdomain rules and parent-domain TXT lookup.
+
+### Two-factor and organization tests
+
+Bastion tests confirm the second factor and team boundaries cannot be bypassed.
+
+[[tests/test_bastion.py]] covers RFC 6238 vectors, replay rejection, the pending challenge for password and OAuth logins, single-use recovery codes, attempt limits, invite email binding, role-based scanning of shared domains, organization 2FA enforcement and shared scan visibility.
+
+### UDP, batch scan and SIEM tests
+
+Atlas tests run real UDP and syslog sockets on localhost.
+
+[[tests/test_atlas.py]] covers amplification-risk detection against fake DNS, NTP, SSDP and Memcached servers, scorecard and ATT&CK effects of UDP findings, batch scan isolation, RFC 5424 formatting, delivery to a syslog receiver and NDJSON export.

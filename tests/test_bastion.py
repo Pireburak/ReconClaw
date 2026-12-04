@@ -260,3 +260,11 @@ def test_only_owner_manages_members_and_owner_cannot_leave(app, monkeypatch):
         verify.ensure_allowed(sec["id"], "firma-ornek.com")       # artık denetçi
     assert app.delete("/api/org").json()["org"] is None
     assert orgs.membership(sec["id"]) is None
+
+
+def test_two_factor_step_is_csrf_protected(app):
+    register(app, "csrf@example.com")
+    secret, _ = enable_2fa(app)
+    login(app, "csrf@example.com")
+    res = app.post("/auth/2fa", json={"code": now_code(secret, 1)}, headers={"Origin": "https://kotu-site.example"})
+    assert res.status_code == 403

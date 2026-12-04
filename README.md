@@ -1,20 +1,20 @@
 <p align="center"><img src="static/img/banner.jpg" alt="ReconClaw — rakun maskotu" width="100%"></p>
 
-<h1 align="center">🦝 ReconClaw v9.1 Cortex</h1>
+<h1 align="center">🦝 ReconClaw v10.0 Bastion</h1>
 
 <p align="center"><b>Asenkron Ağ Keşfi, Sürekli Saldırı Yüzeyi İzleme ve Yapay Zekâ Destekli Risk Analiz Platformu</b><br>
 <i>Maskeli gözlerle keşfeder, pençesiyle açıkları yakalar.</i></p>
 
 <p align="center">
 <a href="https://reconclaw.com.tr"><img src="https://img.shields.io/badge/Canl%C4%B1-reconclaw.com.tr-9E1F17?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Canlı sürüm"></a>
-<img src="https://img.shields.io/badge/Version-v9.1%20Cortex-E8751A?style=for-the-badge" alt="Version">
+<img src="https://img.shields.io/badge/Version-v10.0%20Bastion-E8751A?style=for-the-badge" alt="Version">
 <img src="https://img.shields.io/badge/A%C3%A7%C4%B1k%20Kaynak-Kendi%20sunucunda%20%C3%A7al%C4%B1%C5%9Ft%C4%B1r-4F6B2F?style=for-the-badge&logo=github&logoColor=white" alt="Açık kaynak">
 <img src="https://img.shields.io/badge/Python-3.10%2B-2B2B2B?style=for-the-badge&logo=python&logoColor=F5B041" alt="Python">
 <img src="https://img.shields.io/badge/FastAPI-Web%20Framework-2B2B2B?style=for-the-badge&logo=fastapi&logoColor=F5B041" alt="FastAPI">
 <img src="https://img.shields.io/badge/SQLite-Database-2B2B2B?style=for-the-badge&logo=sqlite&logoColor=F5B041" alt="SQLite">
 <img src="https://img.shields.io/badge/Docker-HTTPS%20Ready-2B2B2B?style=for-the-badge&logo=docker&logoColor=F5B041" alt="Docker">
 <br>
-<img src="https://img.shields.io/badge/Testler-159%20ge%C3%A7ti-4F6B2F?style=for-the-badge&logo=pytest&logoColor=white" alt="Testler">
+<img src="https://img.shields.io/badge/Testler-179%20ge%C3%A7ti-4F6B2F?style=for-the-badge&logo=pytest&logoColor=white" alt="Testler">
 <img src="https://img.shields.io/badge/Giri%C5%9F-E--posta%20%7C%20Google%20%7C%20GitHub%20%7C%20Microsoft%20%7C%20Apple-2B2B2B?style=for-the-badge" alt="Giriş">
 <img src="https://img.shields.io/badge/Aray%C3%BCz-Gizli%20Dosya-9E1F17?style=for-the-badge" alt="Arayüz">
 <img src="https://img.shields.io/badge/License-Educational-C9A227?style=for-the-badge" alt="License">
@@ -106,6 +106,7 @@ python main.py   # http://127.0.0.1:8000
   - [Paylaşım bağlantısı](#-salt-okunur-paylaşım-bağlantısı)
 - [Sürekli İzleme (v7.0)](#-sürekli-izleme-v70)
 - [Pasif Keşif (v7.0)](#️-pasif-keşif-v70)
+- [Kurumsal Kullanım (v10.0 Bastion)](#-kurumsal-kullanım-v100-bastion)
 - [Abonelik Planları](#-abonelik-planları)
 - [Nasıl Çalışır?](#️-nasıl-çalışır)
 - [Risk Değerlendirme Modeli](#-risk-değerlendirme-modeli)
@@ -448,6 +449,41 @@ MITRE ATT&CK karşılığı: T1596.003 (Digital Certificates) ve T1590.002 (DNS)
 
 ---
 
+## 🏢 Kurumsal Kullanım (v10.0 Bastion)
+
+ReconClaw'ın hedef kitlesi şirketler ve yetkilileri olduğu için v10.0 hesap güvenliğini ve ekip çalışmasını getirir.
+
+### 🔐 İki adımlı doğrulama (2FA)
+
+**Ayarlar → İki adımlı doğrulama → 2FA'yı aç**: QR kodu Google Authenticator, Microsoft Authenticator veya 1Password gibi bir uygulamayla okutun ve 6 haneli kodu girin.
+
+- Parola, **sosyal giriş** ve e-posta koduyla girişin hepsinde, oturum ancak uygulamadaki kod girildikten sonra açılır.
+- Standart **RFC 6238 TOTP**: 30 saniyelik kodlar, saat kaymasına ±30 sn tolerans, **aynı kod ikinci kez kullanılamaz**.
+- Telefon kaybına karşı **10 tek kullanımlık kurtarma kodu**; yalnızca özetleri saklanır, bir kez gösterilir.
+- Hatalı kodda en fazla 5 deneme; 2FA açılınca diğer cihazlardaki oturumlar kapanır.
+
+### 👥 Şirket çalışma alanı
+
+**Ayarlar → Şirket çalışma alanı → Şirket oluştur**, ardından ekip arkadaşlarınızı e-postayla davet edin.
+
+| Rol | Tarama | Şirket taramalarını görme | Üye ve ayar yönetimi |
+|-----|:------:|:-------------------------:|:--------------------:|
+| 👑 Şirket sahibi | ✅ | ✅ | ✅ |
+| 🛡️ Güvenlik sorumlusu | ✅ | ✅ | — |
+| 🔍 Denetçi | — | ✅ *(salt-okunur)* | — |
+
+- **Alan adı paylaşımı:** Doğrulanmış bir hedef **Abonelik → Doğrulanmış hedefler → ŞİRKETLE PAYLAŞ** ile şirkete açılır; sahip ve güvenlik sorumluları o alan adını (DNS / kurumsal e-posta doğrulamasında alt alan adları dahil) tarayabilir.
+- **Ortak taramalar:** Şirket alan adlarındaki taramalar tüm ekipte görünür; üyelerin kişisel taramaları gizli kalır.
+- **Güvenli davet:** Davet tek bir e-postaya bağlıdır, 7 gün geçerlidir ve yalnızca o adresi **doğrulanmış** hesap kabul edebilir.
+- **2FA zorunluluğu:** Şirket sahibi açarsa, iki adımlı doğrulaması kapalı üye şirket alan adlarını tarayamaz.
+- Ayrılan üyenin paylaştığı alan adları paylaşımdan otomatik çıkar; tüm işlemler denetim kaydına yazılır.
+
+### 📡 UDP taraması, çoklu hedef ve SIEM *(v11.0 Atlas'tan öne alındı)*
+
+- **UDP taraması** (Tarama formunda **UDP** kutusu, Pro ve üzeri): DNS, NTP, SSDP ve Memcached'e **zararsız, standart** sorgular gönderir; yalnızca yanıt veren servis bulgu olur. **Açık DNS çözümleyici** ve **Memcached** gibi DDoS amplifikasyonuna açık servisler YÜKSEK risk sayılır, karneyi en fazla **C** ile sınırlar ve ATT&CK'te **T1498.002 (Yansıtmalı DoS)** tekniğine bağlanır. Kimlik tahmini gerektiren servisler (SNMP community vb.) bilerek taranmaz.
+- **Çoklu hedef:** Abonelik → Doğrulanmış hedefler → **HEPSİNİ TARA** ile en fazla 10 hedef sırayla taranır; her hedef ayrı yetki, kota ve hız sınırından geçer.
+- **SIEM entegrasyonu:** `.env`'de `SYSLOG_HOST` tanımlanırsa denetim olayları ve izleme alarmları **RFC 5424 syslog** (gövde JSON) olarak Wazuh, Graylog, Elastic veya Splunk'a gerçek zamanlı akar; gönderim arka planda olduğu için kullanıcı hiç beklemez. Kullanıcılar kendi olaylarını `GET /api/events` ile **NDJSON** olarak da çekebilir.
+
 ## 💳 Abonelik Planları
 
 ReconClaw **5 kademeli üyelik** sistemine sahiptir. Her yeni hesap **Free** planla başlar; sınırlar yalnızca arayüzde değil **sunucu tarafında** uygulanır (API ile de aşılamaz). Sınırı aşan bir istek `HTTP 402` döner ve arayüz kullanıcıyı **Abonelik** sayfasına yönlendirir.
@@ -696,7 +732,9 @@ curl -X POST http://127.0.0.1:8000/api/scan \
 
 | Uç Nokta | Açıklama |
 | -------- | -------- |
-| `POST /api/scan` | Tarama başlat, tam raporu döndür |
+| `POST /api/scan` | Tarama başlat, tam raporu döndür (`"udp": true` ile UDP servisleri de taranır) |
+| `POST /api/scan/batch` | *(v10.0)* En fazla 10 hedefi sırayla tara; her hedef ayrı yetki ve kota kontrolünden geçer |
+| `GET /api/events?since=` | *(v10.0)* Hesabın denetim olayları ve alarmları, NDJSON (SIEM'e çekmek için) |
 | `GET /api/history?limit=20&q=` | Son taramaların özet listesi (`q` ile hedef/IP araması) |
 | `GET /api/scans/{id}` | Kayıtlı bir taramanın tam raporu |
 | `DELETE /api/scans/{id}` · `DELETE /api/scans` | Bir taramayı / tüm geçmişi sil |
@@ -775,6 +813,7 @@ Tüm ayarlar ortam değişkenleri veya proje kökündeki `.env` dosyasıyla yap�
 | `TRUST_COUNTRY_HEADER` | `false` | Cloudflare `CF-IPCountry` başlığına güven |
 | `FX_RATES` | *(boş)* | Euro kurunu sabitle, ör. `EUR=52` (1 € = kaç TL) |
 | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | *(boş)* | Cloudflare Turnstile bot doğrulaması (ikisi de doluysa giriş/kayıtta zorunlu) |
+| `SYSLOG_HOST` / `SYSLOG_PORT` / `SYSLOG_PROTOCOL` | *(boş)* / `514` / `udp` | *(v10.0)* Doluysa denetim olayları ve alarmlar SIEM'e (Wazuh, Graylog, Elastic, Splunk) RFC 5424 syslog olarak gönderilir |
 | `RECONCLAW_DB` | `data/reconclaw_v4.db` | Veritabanı dosyasının yolu |
 | `GOOGLE_CLIENT_ID` / `_SECRET` | — | Google ile giriş |
 | `GITHUB_CLIENT_ID` / `_SECRET` | — | GitHub ile giriş |
@@ -906,7 +945,18 @@ Kartal gökyüzünden, uzaktan bakar. Bu da **pasif** keşfe (OSINT, arama motor
 
 ## 📜 Sürüm Geçmişi
 
-### 🏢 v9.1 Cortex *(mevcut sürüm)*
+### 🏰 v10.0 Bastion *(mevcut sürüm)*
+
+| Özellik | Açıklama |
+|---------|----------|
+| İki adımlı doğrulama | RFC 6238 TOTP, QR kurulum, tekrar kullanım koruması, 10 kurtarma kodu; parola, sosyal giriş ve e-posta kodu girişinde zorunlu |
+| Şirket çalışma alanı | Sahip / güvenlik sorumlusu / denetçi rolleri, e-postaya bağlı doğrulanmış davet, alan adı paylaşımı, ortak taramalar |
+| Şirket 2FA politikası | Sahip açarsa 2FA'sız üye şirket alan adlarını tarayamaz |
+| UDP taraması *(Atlas'tan)* | DNS / NTP / SSDP / Memcached; amplifikasyon riski karne ve ATT&CK'e yansır |
+| Çoklu hedef *(Atlas'tan)* | En fazla 10 doğrulanmış hedef tek istekte |
+| SIEM *(Atlas'tan)* | RFC 5424 syslog gönderimi ve NDJSON olay dışa aktarımı |
+
+### 🏢 v9.1 Cortex
 
 | Özellik | Açıklama |
 |---------|----------|
@@ -1121,12 +1171,14 @@ pip install pytest
 pytest
 ```
 
-Toplam **159 test**; ağ gerektiren bileşenler sahte (mock) fonksiyonlarla izole edilir.
+Toplam **179 test**; ağ gerektiren bileşenler sahte (mock) fonksiyonlarla veya yerel UDP / syslog sunucularıyla izole edilir.
 
 | Dosya | Test | Kapsam |
 |-------|:----:|--------|
 | `test_admin.py` | 34 | Erişim kontrolü, hesap ve oturum güvenliği, denetim kaydı, CSRF |
 | `test_engine.py` | 18 | Hedef temizleme, asenkron tarayıcı, banner, risk motoru, CVE imzaları |
+| `test_bastion.py` | 11 | RFC 6238 test vektörleri, tekrar kullanım koruması, parola ve sosyal girişte 2FA, kurtarma kodları, şirket rolleri, davet güvenliği, 2FA politikası, ortak taramalar |
+| `test_atlas.py` | 9 | Yerel sahte DNS / NTP / SSDP / Memcached sunucularına UDP taraması, karne ve ATT&CK etkisi, çoklu hedef, syslog gönderimi, NDJSON |
 | `test_email_verification.py` | 14 | Kayıtta kod ile e-posta doğrulama, deneme sınırı, tek kullanım, sosyal hesap birleştirme güvenliği |
 | `test_payments.py` | 13 | PayTR imzası ve bildirimi, tekrar eden / eksik tutarlı bildirim, yasal ve herkese açık sayfalar, sitemap, şifre sıfırlama |
 | `test_plans.py` | 12 | Plan kataloğu, kota ve port sınırları, eklenti kilidi, süre dolumu, API kilidi, hedef doğrulama ve açık test hedefleri |
@@ -1240,13 +1292,13 @@ ReconClaw'ı 7–8 dakikada etkileyici biçimde göstermek için önerilen akı�
 - *"Banner'a 'önceki talimatları unut' yazan bir sunucu taranırsa?"* → Banner'lar modele ayrı veri bloğunda ve "güvenilmez veri" olarak veriliyor; analist savunma odaklı talimatla sınırlı.
 - *"Kötüye kullanılırsa?"* → Hedef sahipliği doğrulama (DNS TXT / dosya), iç ağ engeli, plan bazlı kotalar, hız sınırı, denetim kaydı ve hesap askıya alma var. Araç yalnızca izinli hedefler içindir.
 - *"Parolalar nasıl saklanıyor?"* → Tuzlu scrypt; oturum anahtarlarının ve API anahtarlarının bile yalnızca SHA-256 özeti tutuluyor.
-- *"Kendi güvenliği nasıl?"* → ReconClaw kendi arayüzünü taradığında güvenlik başlıkları eksiksiz çıkıyor; 159 otomatik test her değişiklikte çalışıyor.
+- *"Kendi güvenliği nasıl?"* → ReconClaw kendi arayüzünü taradığında güvenlik başlıkları eksiksiz çıkıyor; 179 otomatik test her değişiklikte çalışıyor.
 
 ---
 
 ## 🛣️ Yol Haritası
 
-**✅ Tamamlananlar (v7.0 – v9.1)**
+**✅ Tamamlananlar (v7.0 – v10.0)**
 - [x] Zamanlanmış (periyodik) taramalar ve bildirim (Discord / Slack webhook)
 - [x] Yapay zekâ destekli analist (Claude) ve çevrimdışı kural tabanlı analist
 - [x] MITRE ATT&CK eşleştirme, ISO 27001 / KVKK uyum ön değerlendirmesi
@@ -1255,8 +1307,10 @@ ReconClaw'ı 7–8 dakikada etkileyici biçimde göstermek için önerilen akı�
 - [x] Ödeme altyapısı (PayTR) ve yasal sayfalar *(canlı sitede satış, resmi görüş sürecine kadar kapalı)*
 - [x] E-posta doğrulama, kurumsal e-postayla alan adı yetkisi, alt alan adı kapsamı
 - [x] Canlı yayın: [reconclaw.com.tr](https://reconclaw.com.tr), Cloudflare, otomatik yayın (GitHub Actions)
+- [x] **v10.0 Bastion:** iki adımlı doğrulama (TOTP), şirket çalışma alanı ve roller, şirket 2FA politikası
+- [x] **v11.0 Atlas'tan öne alınanlar:** UDP taraması, çoklu hedef taraması, SIEM (syslog + NDJSON)
 
-### 🔭 Planlanan güncellemeler (v10.0 – v11.0)
+### 🔭 Planlanan güncellemeler (v10.1 – v11.0)
 
 > [!NOTE]
 > Bu bölüm **plandır; aşağıdaki özellikler henüz geliştirilmedi.** Kapsam ve sıra, kullanıcı geri bildirimine ve yasal sürece göre değişebilir. Ücretlendirme ile ilgili maddeler, ilgili mevzuat kapsamında beklenen resmi görüşe bağlıdır; olumsuz sonuçlanırsa ücretli planlar kaldırılır ve ürün ücretsiz / açık kaynak olarak sürer.
@@ -1264,22 +1318,24 @@ ReconClaw'ı 7–8 dakikada etkileyici biçimde göstermek için önerilen akı�
 ```mermaid
 timeline
     title ReconClaw yol haritası (planlanan)
-    v10.0 Bastion : Kurumsal hesaplar : Ekip ve roller : İki adımlı doğrulama
+    v10.0 Bastion ✅ : Kurumsal hesaplar : Ekip ve roller : İki adımlı doğrulama
     v10.1 Prism : Tasarım yenilemesi : Erişilebilirlik (WCAG) : Yeni logo ve favicon
     v10.2 Forge : Hazırlık (staging) ortamı : Testli otomatik yayın
     v10.5 Oracle : CVE veritabanı (NVD / OSV) : EPSS ve KEV önceliği
-    v11.0 Atlas : Çoklu hedef / CIDR : TR / EN dil : SIEM entegrasyonu
+    v11.0 Atlas : CIDR aralıkları : TR / EN dil : PostgreSQL
 ```
 
-<details open>
-<summary><b>🏢 v10.0 Bastion: Kurumsal hesaplar</b></summary>
+<details>
+<summary><b>🏢 v10.0 Bastion: Kurumsal hesaplar</b> ✅ <i>tamamlandı</i></summary>
 
 ReconClaw'ın hedef kitlesi şirketler ve yetkilileri olduğu için ilk büyük adım kurumsal kullanım.
 
 - **Şirket çalışma alanı:** Bir şirket hesabı altında birden çok kullanıcı; doğrulanmış alan adları ve taramalar ekipçe paylaşılır.
 - **Şirket içi roller:** Şirket sahibi, güvenlik sorumlusu, salt-okunur denetçi.
 - **İki adımlı doğrulama (TOTP):** Google Authenticator / Microsoft Authenticator ile; kurumsal hesaplarda zorunlu kılınabilir.
-- **Alan adı yetkili listesi:** Bir alan adını hangi çalışanların tarayabileceğini şirket sahibi belirler.
+- **Alan adı yetkisi:** Bir alan adını hangi çalışanların tarayabileceği şirket rolüne ve paylaşıma göre belirlenir.
+
+Ayrıntılar: [Kurumsal Kullanım](#-kurumsal-kullanım-v100-bastion).
 </details>
 
 <details>
@@ -1308,11 +1364,11 @@ ReconClaw'ın hedef kitlesi şirketler ve yetkilileri olduğu için ilk büyük 
 </details>
 
 <details>
-<summary><b>🌍 v11.0 Atlas: Ölçek ve entegrasyon</b></summary>
+<summary><b>🌍 v11.0 Atlas: Ölçek ve entegrasyon</b> <i>(kısmen öne alındı)</i></summary>
 
-- **Çoklu hedef / CIDR** taraması (yalnızca doğrulanmış ağlarda) ve **UDP** tarama.
-- **Türkçe / İngilizce** arayüz.
-- **SIEM** entegrasyonu (syslog, Elastic) ve e-posta bildirimleri.
+- ✅ **Çoklu hedef** taraması, **UDP** taraması ve **SIEM** entegrasyonu v10.0'da yayınlandı.
+- **CIDR (IP aralığı)** taraması: bir IP aralığının sahipliğini kanıtlamanın güvenilir bir yolu (ör. RIR / RPKI kaydı) tasarlanmadan açılmayacak.
+- **Türkçe / İngilizce** arayüz: tüm ekranlar ve raporlar birlikte çevrilecek; yarım çeviri yayınlanmayacak.
 - Büyük kurulumlar için **PostgreSQL** desteği.
 </details>
 

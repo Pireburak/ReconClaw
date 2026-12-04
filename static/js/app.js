@@ -388,7 +388,7 @@ async function startScan(event) {
     const target = $("target").value.trim();
     if (!target) return;
 
-    const body = { target, plugins: $("usePlugins").checked, timeout: parseFloat($("timeout").value) || 1 };
+    const body = { target, plugins: $("usePlugins").checked, udp: $("useUdp").checked, timeout: parseFloat($("timeout").value) || 1 };
     if ($("mode").value === "range") body.max_port = parseInt($("max_port").value, 10);
 
     const btn = $("scanBtn");
@@ -561,8 +561,8 @@ function renderFindings() {
         ? sorted.map((f) => `
             <tr>
                 <td><span class="badge sev-${esc(f.severity)}">${esc(SEVERITY[f.severity] || f.severity)}</span></td>
-                <td class="port">${f.port}</td>
-                <td>${esc(f.plugin)}</td>
+                <td class="port">${f.port}${f.protocol === "udp" ? '<span class="muted small">/udp</span>' : ""}</td>
+                <td>${esc(f.plugin === "udp" ? `UDP · ${f.service || ""}` : f.plugin)}</td>
                 <td>${esc(f.title)}</td>
                 <td class="banner">${esc(f.detail)}</td>
             </tr>`).join("")
@@ -832,6 +832,9 @@ function applyPlanLimits() {
     $("usePlugins").disabled = !plan.plugins;
     if (!plan.plugins) $("usePlugins").checked = false;
     $("pluginsLock").hidden = plan.plugins;
+    $("udpLock").hidden = plan.plugins;
+    $("useUdp").disabled = !plan.plugins;
+    if (!plan.plugins) $("useUdp").checked = false;
     for (const [id, feature] of [["exportCsv", "exports"], ["exportPdf", "exports"], ["diffPrev", "compare"]]) {
         $(id).classList.toggle("locked", !plan[feature]);
         $(id).title = plan[feature] ? "" : "Pro ve üzeri planlarda";
@@ -973,6 +976,12 @@ function renderTargets(t) {
             </div>`).join("")
         : '<div class="empty">Henüz hedef eklenmedi.</div>';
     renderEmailDomain(t.email_domain);
+    const verified = t.targets.filter((x) => x.verified_at).map((x) => x.host);
+    $("batchScanBox").innerHTML = verified.length > 1
+        ? `<div class="row-between"><span class="muted small">${verified.length} doğrulanmış hedef · çoklu tarama (en fazla 10, her biri kotanızdan düşer)</span>
+           <button type="button" class="btn sm primary" id="batchScanBtn">HEPSİNİ TARA</button></div><div id="batchResult"></div>`
+        : "";
+    $("batchScanBox").dataset.hosts = JSON.stringify(verified.slice(0, 10));
     const box = document.getElementById("allowedTargets");
     if (box) {
         const list = t.always_allowed || [];
@@ -1161,7 +1170,11 @@ function curlExample(token) {
 `curl -X POST ${origin}/api/scan \\
   -H "Authorization: Bearer ${token || "rc_ANAHTARINIZ"}" \\
   -H "Content-Type: application/json" \\
-  -d '{"target": "scanme.nmap.org"}'`;
+  -d '{"target": "scanme.nmap.org", "udp": true}'
+
+# SIEM: olaylarınızı NDJSON olarak çekin (Elastic / Splunk / Wazuh)
+curl ${origin}/api/events?since=2026-01-01 \
+  -H "Authorization: Bearer ${token || "rc_ANAHTARINIZ"}"`;
 }
 
 async function loadSettings() {
@@ -1403,6 +1416,26 @@ document.getElementById("allowedTargets")?.addEventListener("click", (e) => {
     if (!chip) return;
     go("scan");
     setTimeout(() => { const f = $("target"); if (f) { f.value = chip.dataset.testtarget; f.focus(); } }, 60);
+});
+$("batchScanBox").addEventListener("click", async (e) => {
+    if (e.target.id !== "batchScanBtn") return;
+    const targets = JSON.parse($("batchScanBox").dataset.hosts || "[]");
+    e.target.disabled = true;
+    $("batchResult").innerHTML = `<p class="muted small">${targets.length} hedef sırayla taranıyor...</p>`;
+    try {
+        const r = await api("/api/scan/batch", { method: "POST", body: { targets, plugins: true, udp: planAllows("plugins") } });
+        $("batchResult").innerHTML = `<div class="table-wrap"><table><thead><tr><th>Hedef</th><th>Sonuç</th></tr></thead><tbody>
+            ${r.results.map((x) => `<tr ${x.ok ? `class="clickable" data-batch-scan="${x.scan_id}"` : ""}><td><b>${esc(x.target)}</b></td>
+            <td>${x.ok ? `Risk ${x.risk} · ${esc(x.level)} · ${x.open} açık TCP${x.udp ? ` · ${x.udp} UDP bulgusu` : ""}` : `<span class="badge sev-high">${esc(x.error)}</span>`}</td></tr>`).join("")}
+            </tbody></table></div>`;
+        toast(`${r.scanned} / ${r.results.length} hedef tarandı.`);
+        loadHistory();
+    } catch (err) { toast(err.message, "err"); $("batchResult").innerHTML = ""; }
+    e.target.disabled = false;
+});
+$("batchScanBox").addEventListener("click", (e) => {
+    const row = e.target.closest("[data-batch-scan]");
+    if (row) openScan(row.dataset.batchScan);
 });
 $("targetList").addEventListener("click", async (e) => {
     const share = e.target.closest("[data-share]");

@@ -37,6 +37,12 @@ Security alerts are persisted in the database and relayed to external operations
 
 Function [[core/monitor.py#send_webhook]] formats alert payloads into compatible schemas for Discord, Slack, and custom HTTP endpoints. Webhook URLs undergo strict scheme and host validation to prevent internal network abuse.
 
+## SIEM forwarding and export
+
+Audit events and monitor alerts can flow to an operator-configured SIEM in real time.
+
+[[core/siem.py#emit]] queues RFC 5424 syslog lines with JSON bodies for a background worker, so requests never wait on the collector; the destination comes only from `SYSLOG_HOST`, never from users. Users pull their own events as NDJSON from `/api/events`.
+
 ## Task status
 
 Each monitor row keeps `last_run`, `next_run` and a free-text `last_status`; there is no separate job state machine.

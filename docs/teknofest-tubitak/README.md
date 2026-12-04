@@ -6,8 +6,8 @@
 
 <p align="center">
 <a href="https://reconclaw.com.tr"><img src="https://img.shields.io/badge/Canl%C4%B1%20Demo-reconclaw.com.tr-9E1F17?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Canlı demo"></a>
-<img src="https://img.shields.io/badge/S%C3%BCr%C3%BCm-v9.1%20Cortex-E8751A?style=for-the-badge" alt="Sürüm">
-<img src="https://img.shields.io/badge/Otomatik%20Test-159%20ge%C3%A7ti-4F6B2F?style=for-the-badge&logo=pytest&logoColor=white" alt="Testler">
+<img src="https://img.shields.io/badge/S%C3%BCr%C3%BCm-v10.0%20Bastion-E8751A?style=for-the-badge" alt="Sürüm">
+<img src="https://img.shields.io/badge/Otomatik%20Test-179%20ge%C3%A7ti-4F6B2F?style=for-the-badge&logo=pytest&logoColor=white" alt="Testler">
 <br>
 <img src="https://img.shields.io/badge/MITRE-ATT%26CK-9E1F17?style=for-the-badge" alt="MITRE ATT&CK">
 <img src="https://img.shields.io/badge/Uyum-ISO%2027001%20%7C%20KVKK-4F6B2F?style=for-the-badge" alt="Uyum">
@@ -65,9 +65,9 @@ Hedefi sürekli izler; yeni açılan port veya sürüm değişikliğinde alarm v
 | **Ürün türü** | Web tabanlı, çok kullanıcılı, açık kaynak kodlu platform (SaaS olarak da yayında) |
 | **Canlı adres** | [reconclaw.com.tr](https://reconclaw.com.tr) |
 | **Kaynak kod** | [github.com/Pireburak/ReconClaw](https://github.com/Pireburak/ReconClaw) |
-| **Sürüm** | v9.1 Cortex |
+| **Sürüm** | v10.0 Bastion |
 | **Teknolojiler** | Python 3, FastAPI, asyncio, SQLite, Claude API (`anthropic` SDK), vanilla JavaScript, Docker, Caddy, Cloudflare, GitHub Actions |
-| **Doğrulama** | 159 otomatik test (pytest), her değişiklikte çalışır |
+| **Doğrulama** | 179 otomatik test (pytest), her değişiklikte çalışır |
 | **Kural tabanı** | 27 yaygın port, 5 CVE sürüm imzası, 14 taktikte 20 MITRE ATT&CK tekniği, 8 ISO/IEC 27001:2022 Ek A kontrolü ve KVKK m.12 |
 
 ---
@@ -162,6 +162,20 @@ Tarama yetkisi **kanıta** bağlıdır: DNS TXT kaydı, doğrulama dosyası veya
 
 #### 🛰️ Pasif keşif + sürekli izleme
 Hedefe **tek paket göndermeden** Sertifika Şeffaflığı kayıtlarından alt alan adları ve SPF / DMARC / CAA durumu; zamanlanmış tarama ve fark analizi.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+#### 🏰 Kurumsal kullanım (v10.0 Bastion)
+**İki adımlı doğrulama** (RFC 6238 TOTP, kurtarma kodları) ve rol tabanlı **şirket çalışma alanı**: sahip, güvenlik sorumlusu, denetçi. Şirket 2FA'yı zorunlu kılabilir.
+
+</td>
+<td valign="top">
+
+#### 📡 UDP ve SIEM
+Açık DNS çözümleyici ve Memcached gibi **DDoS amplifikasyonuna açık UDP servisleri** zararsız sorgularla bulunur; olaylar **RFC 5424 syslog** ile Wazuh / Elastic / Splunk'a akar.
 
 </td>
 </tr>
@@ -330,6 +344,9 @@ flowchart TD
 | 📝 **Denetim kaydı** | Giriş, tarama yetkisi, rol ve ödeme işlemleri kayıt altındadır |
 | 🤖 **Bot koruması** | Cloudflare Turnstile ve bal küpü alanı |
 | 🔑 **Kimlik güvenliği** | Tuzlu scrypt parola; oturum ve API anahtarlarının yalnızca SHA-256 özeti saklanır; CSRF koruması |
+| 📱 **İki adımlı doğrulama** | Parola, sosyal giriş ve e-posta kodu girişinde TOTP zorunlu; kod tekrar kullanılamaz; tek kullanımlık kurtarma kodları |
+| 👥 **Rol tabanlı ekip** | Şirket alan adlarını yalnızca sahip ve güvenlik sorumlusu tarar; denetçi salt-okunur; davet doğrulanmış e-postaya bağlı |
+| 📡 **Zararsız UDP sondaları** | Yalnızca standart istekler (NTP'de monlist yok); kimlik tahmini gerektiren servisler taranmaz |
 | ⚖️ **Yasal sayfalar** | KVKK aydınlatma metni, gizlilik ve kullanım şartları sitede yayında |
 
 > İzinsiz port taraması Türkiye'de **TCK 243–245** kapsamında suç teşkil edebilir. ReconClaw bu ilkeyi yalnızca uyarıyla değil, **teknik olarak** uygular.
@@ -338,11 +355,11 @@ flowchart TD
 
 ## 9. ✅ Doğrulama ve testler
 
-### 9.1 Otomatik testler (159)
+### 9.1 Otomatik testler (179)
 
 ```bash
 pip install -r requirements.txt pytest
-pytest            # 159 passed
+pytest            # 179 passed
 ```
 
 | Alan | Test | Örnek kapsam |
@@ -360,6 +377,8 @@ pytest            # 159 passed
 | Eklentiler | 6 | HTTP başlık ve TLS denetimi |
 | Kurumsal e-postayla alan adı | 5 | Kamu / kişisel alan adlarının reddi |
 | İstatistik ve bot koruması | 8 | Panel, Turnstile, bal küpü |
+| İki adımlı doğrulama ve şirket | 11 | RFC 6238 vektörleri, tekrar kullanım koruması, roller, davet güvenliği |
+| UDP, çoklu hedef ve SIEM | 9 | Yerel sahte UDP sunucuları, syslog alıcısı, NDJSON |
 
 ### 9.2 Önerilen deneyler
 
@@ -425,15 +444,15 @@ flowchart LR
 
 ## 13. 🛣️ Yol haritası (v10.0 – v11.0)
 
-> Aşağıdakiler **planlanan** güncellemelerdir; henüz geliştirilmemiştir. Ayrıntılar: [ana README → Yol Haritası](../../README.md#️-yol-haritası).
+> ✅ işaretliler tamamlandı; diğerleri **planlanan** güncellemelerdir ve henüz geliştirilmemiştir. Ayrıntılar: [ana README → Yol Haritası](../../README.md#️-yol-haritası).
 
 | Sürüm | Kod adı | Odak | Öne çıkanlar |
 |:-----:|:-------:|------|--------------|
-| v10.0 | 🏢 Bastion | Kurumsal hesaplar | Şirket çalışma alanı, şirket içi roller, iki adımlı doğrulama (TOTP) |
+| v10.0 ✅ | 🏢 Bastion | Kurumsal hesaplar | Şirket çalışma alanı, şirket içi roller, iki adımlı doğrulama (TOTP) — **tamamlandı** |
 | v10.1 | 🎨 Prism | Tasarım ve erişilebilirlik | WCAG kontrast, yerel yazı tipleri, yeni vektör logo |
 | v10.2 | 🧪 Forge | Güvenli yayın | Staging ortamı, testli otomatik yayın |
 | v10.5 | 🔮 Oracle | Zafiyet zekâsı | NVD / OSV CVE veritabanı, EPSS ve CISA KEV önceliği |
-| v11.0 | 🌍 Atlas | Ölçek ve entegrasyon | CIDR / UDP, Türkçe / İngilizce, SIEM, PostgreSQL |
+| v11.0 | 🌍 Atlas | Ölçek ve entegrasyon | ✅ UDP, çoklu hedef ve SIEM öne alındı; kalan: CIDR, Türkçe / İngilizce, PostgreSQL |
 
 ---
 
@@ -491,7 +510,7 @@ flowchart LR
 | 5:00 | **AI Analist** → değerlendirme | "Türkçe aksiyon planı; yapay zekâ uyduramaz, internet yoksa kural tabanlı analist" |
 | 6:00 | **Sürekli izleme** + **Pasif keşif** | "Değişiklikte alarm; hedefe paket göndermeden alt alan adı keşfi" |
 | 7:00 | **PAYLAŞ** → telefonda açın | "Jüri raporu oturum açmadan görüyor; tek tıkla iptal" |
-| 7:30 | Etik tasarım akış şemasını gösterin | "Güvenlik aracı da güvenli ve etik tasarlanmalı" |
+| 7:30 | Ayarlar → **2FA** ve **Şirket çalışma alanı**; ardından etik akış şeması | "Kurumsal güvenlik: iki adımlı doğrulama ve roller; güvenlik aracı da güvenli ve etik tasarlanmalı" |
 
 ### Sunumdan önce kontrol listesi
 
@@ -579,7 +598,7 @@ Tarama asenkron ve eşzamanlılığı sınırlıdır. Veritabanı katmanı SQLit
 
 ## 20. 🌍 English summary
 
-**ReconClaw** is a web-based, multi-user attack surface management platform, live at [reconclaw.com.tr](https://reconclaw.com.tr) and fully open source. It discovers exposed services with an asynchronous TCP scanner, fingerprints versions from banners and matches them against known-vulnerable signatures, then turns the findings into a 0–100 risk score and an A+…F security grade. Each finding is mapped to MITRE ATT&CK techniques to derive a plausible kill chain, assessed against ISO/IEC 27001:2022 Annex A and the Turkish Personal Data Protection Law (KVKK, Art. 12), and summarised by an AI analyst (Claude, with a deterministic offline fallback) into a prioritised remediation plan in Turkish. A double-layer design keeps all scoring deterministic and tested, while the language model only interprets bounded scan evidence and treats scanned banners as untrusted data. Scanning is authorised only for proven targets (DNS TXT, a verification file, or a verified corporate email; public-sector, education and military domains always require DNS proof). The project is validated by 159 automated tests.
+**ReconClaw** is a web-based, multi-user attack surface management platform, live at [reconclaw.com.tr](https://reconclaw.com.tr) and fully open source. It discovers exposed services with an asynchronous TCP scanner, fingerprints versions from banners and matches them against known-vulnerable signatures, then turns the findings into a 0–100 risk score and an A+…F security grade. Each finding is mapped to MITRE ATT&CK techniques to derive a plausible kill chain, assessed against ISO/IEC 27001:2022 Annex A and the Turkish Personal Data Protection Law (KVKK, Art. 12), and summarised by an AI analyst (Claude, with a deterministic offline fallback) into a prioritised remediation plan in Turkish. A double-layer design keeps all scoring deterministic and tested, while the language model only interprets bounded scan evidence and treats scanned banners as untrusted data. Scanning is authorised only for proven targets (DNS TXT, a verification file, or a verified corporate email; public-sector, education and military domains always require DNS proof). Version 10.0 adds RFC 6238 two-factor authentication, role-based company workspaces (owner, security officer, read-only auditor), harmless UDP probes that flag DDoS amplification risks such as open DNS resolvers, batch scanning and SIEM forwarding over RFC 5424 syslog. The project is validated by 179 automated tests.
 
 ---
 

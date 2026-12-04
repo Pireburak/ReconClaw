@@ -75,6 +75,12 @@ OWNER_EMAIL = env("OWNER_EMAIL").lower()
 # Sürekli izleme görevlerini çalıştıran arka plan zamanlayıcısı
 SCHEDULER_ENABLED = _bool("SCHEDULER_ENABLED", True)
 
+# v11.0: SIEM entegrasyonu. SYSLOG_HOST doluysa denetim olayları ve izleme alarmları RFC 5424 biçiminde,
+# mesaj gövdesi JSON olarak bu syslog sunucusuna (Wazuh, Graylog, Elastic, Splunk vb.) gerçek zamanlı gönderilir.
+SYSLOG_HOST = env("SYSLOG_HOST")
+SYSLOG_PORT = int(env("SYSLOG_PORT", "514") or 514)
+SYSLOG_PROTOCOL = (env("SYSLOG_PROTOCOL", "udp") or "udp").lower()   # udp | tcp
+
 # v8.0: AI Analist. Anahtar yoksa kural tabanlı (çevrimdışı) analist kullanılır.
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY")
 AI_MODEL = env("AI_MODEL", "claude-opus-5-5") or "claude-opus-5-5"

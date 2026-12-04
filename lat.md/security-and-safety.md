@@ -12,6 +12,12 @@ When verification is enforced, [[core/verify.py#ensure_allowed]] requires domain
 
 A TXT record may sit on the target or a parent domain ([[core/verify.py#_check_dns]]). Domains verified by DNS or corporate email also cover their subdomains; file verification covers only the exact host.
 
+### Organization workspaces
+
+Company workspaces let a team share verified targets under role-based access.
+
+[[core/orgs.py]] defines owner, security and auditor roles. Only owner and security can scan targets shared with the organization through [[core/verify.py#authorized_rows]]; auditors read teammates' scans of organization domains. Invites bind to one email and require that mailbox to be verified. An owner may require 2FA, which then blocks organization targets for members without it.
+
 ### Corporate email domain authorization
 
 A user with a verified corporate email can claim that email's domain as a verified target without DNS changes.
@@ -35,6 +41,12 @@ Per-user scanning quotas are enforced via `core/plans.py` based on active subscr
 User identities, passwords, and API credentials follow strict defensive cryptography standards.
 
 Passwords are hashed with salted scrypt in [[core/auth.py]]. Session and API tokens are stored only as SHA-256 digests.
+
+### Two-factor authentication
+
+Accounts can require an RFC 6238 TOTP code in addition to the first factor.
+
+[[core/totp.py]] verifies codes within one 30-second step of drift and rejects reuse of an accepted step. Password, OAuth and email-code logins all stop at a five-minute pending challenge (`/iki-adim`, five attempts) before a session exists. Ten single-use recovery codes are stored as SHA-256 digests. Enabling, disabling and regenerating require a browser session, never an API token.
 
 ## Audit logging and compliance accountability
 

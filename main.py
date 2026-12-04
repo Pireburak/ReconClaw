@@ -21,17 +21,17 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from core import admin, ai, audit, auth, captcha, config, intel, mailer, monitor, oauth, paytr, plans, pricing, recon, verify
-from core import email_verification, orgs, totp
+from core import email_verification, orgs, siem, totp, udp
 from core.db_manager import (
     db_ok, delete_scans, get_recent_scans, get_scan_report, get_share_token, get_shared_report, get_user_reports,
     init_db, save_scan, set_share_token,
 )
-from core.engine import COMMON_PORTS, AsyncScanner, RiskAnalyzer
+from core.engine import COMMON_PORTS, AsyncScanner, RiskAnalyzer, risk_level
 from core.insights import build_stats, compare_reports
-from core.plugins import available_plugins, enabled_names, run_plugins
+from core.plugins import SEVERITY_WEIGHTS, available_plugins, enabled_names, run_plugins
 
-VERSION = "9.1"
-CODENAME = "Cortex"
+VERSION = "10.0"
+CODENAME = "Bastion"
 STARTED_AT = time.time()
 
 
@@ -104,7 +104,8 @@ def _same_origin(request: Request) -> bool:
 @app.middleware("http")
 async def csrf_guard(request: Request, call_next):
     if (request.method in UNSAFE_METHODS and
-            (auth.SESSION_COOKIE in request.cookies or email_verification.COOKIE in request.cookies)
+            (auth.SESSION_COOKIE in request.cookies or email_verification.COOKIE in request.cookies
+             or totp.PENDING_COOKIE in request.cookies)
             and not _same_origin(request)):
         return JSONResponse({"detail": "Geçersiz istek kaynağı (CSRF koruması)."}, status_code=403)
     return await call_next(request)
@@ -966,9 +967,20 @@ class ScanRequest(BaseModel):
     timeout: float = Field(1.0, ge=0.2, le=5.0)
     # Açık portlarda `plugins` dosyasındaki eklentileri çalıştır
     plugins: bool = True
+    # v11.0: UDP servis taraması (DNS, NTP, SSDP, Memcached); Pro ve üzeri
+    udp: bool = False
 
 
-async def run_scan(user, target: str, max_port: int | None = None, timeout: float = 1.0, use_plugins: bool = True) -> dict:
+class BatchScanRequest(BaseModel):
+    targets: list[str] = Field(..., min_length=1, max_length=10)
+    max_port: int | None = Field(None, ge=1, le=65535)
+    timeout: float = Field(1.0, ge=0.2, le=5.0)
+    plugins: bool = True
+    udp: bool = False
+
+
+async def run_scan(user, target: str, max_port: int | None = None, timeout: float = 1.0, use_plugins: bool = True,
+                   use_udp: bool = False) -> dict:
     """Tarama hattı: kota → hedef doğrulama → DNS → port tarama → eklentiler → risk analizi → kayıt.
     Hem /api/scan hem de sürekli izleme zamanlayıcısı bu fonksiyonu kullanır."""
     global active_scans
@@ -998,9 +1010,19 @@ async def run_scan(user, target: str, max_port: int | None = None, timeout: floa
         findings = []
         if use_plugins and plan.plugins and result.open_ports:
             findings = await run_plugins(result.target, result.ip, result.open_ports, timeout=max(timeout, 3.0))
+        # v11.0: UDP servisleri (DNS / NTP / SSDP / Memcached), eklentilerin açık olduğu planlarda
+        udp_findings = await udp.scan(result.ip) if use_udp and plan.plugins else []
     finally:
         active_scans -= 1
     analysis = RiskAnalyzer.analyze(result.open_ports, findings)
+    if udp_findings:
+        udp_weight = sum(SEVERITY_WEIGHTS.get(f["severity"], 0) for f in udp_findings)
+        analysis["score"] = min(100, analysis["score"] + udp_weight)
+        analysis["level"] = risk_level(analysis["score"])
+        analysis["findings"] = analysis["findings"] + udp_findings
+        for f in udp_findings:
+            if f["severity"] in ("high", "medium"):
+                analysis["recommendations"].append(f"UDP {f['port']} ({f['service']}): {f['detail']}")
 
     report = {
         "success": True,
@@ -1016,6 +1038,9 @@ async def run_scan(user, target: str, max_port: int | None = None, timeout: floa
         "recommendations": analysis["recommendations"],
         "findings": analysis["findings"],
         "analysis": analysis["ports"],
+        "udp": [{"port": f["port"], "service": f["service"], "severity": f["severity"], "title": f["title"]}
+                for f in udp_findings],
+        "udp_scanned": bool(use_udp and plan.plugins),
     }
     report["scan_id"] = await run_in_threadpool(save_scan, report, user["id"])
     await run_in_threadpool(plans.record_scan, user["id"])
@@ -1033,7 +1058,34 @@ def enforce_rate(user, plan):
 @app.post("/api/scan", tags=["scan"])
 async def scan(req: ScanRequest, user=Depends(current_user)):
     enforce_rate(user, plans.check_scan_quota(user, req.max_port))
-    return await run_scan(user, req.target, req.max_port, req.timeout, req.plugins)
+    return await run_scan(user, req.target, req.max_port, req.timeout, req.plugins, req.udp)
+
+
+@app.post("/api/scan/batch", tags=["scan"])
+async def scan_batch(req: BatchScanRequest, user=Depends(current_user)):
+    """v11.0: birden çok hedefi sırayla tarar (en fazla 10). Her hedef ayrı ayrı yetki, kota ve hız
+    sınırından geçer; biri reddedilirse diğerleri yine taranır."""
+    results = []
+    for target in list(dict.fromkeys(t.strip() for t in req.targets if t.strip())):
+        try:
+            enforce_rate(user, plans.check_scan_quota(user, req.max_port))
+            report = await run_scan(user, target, req.max_port, req.timeout, req.plugins, req.udp)
+            results.append({"target": target, "ok": True, "scan_id": report["scan_id"], "risk": report["overall_risk"],
+                            "level": report["risk_level"]["label"], "open": report["total_open"],
+                            "udp": len(report["udp"])})
+        except HTTPException as exc:
+            results.append({"target": target, "ok": False, "error": exc.detail if isinstance(exc.detail, str) else "Reddedildi"})
+        except plans.PlanError as exc:
+            results.append({"target": target, "ok": False, "error": str(exc)})
+    return {"results": results, "scanned": sum(r["ok"] for r in results)}
+
+
+@app.get("/api/events", tags=["siem"])
+async def export_events(since: str = "", limit: int = 500, user=Depends(current_user)):
+    """v11.0: SIEM için olay dışa aktarımı (NDJSON). Hesabın denetim kayıtları ve izleme alarmları;
+    API anahtarıyla (Pro Max+) Elastic / Splunk / Wazuh gibi sistemlere periyodik çekilebilir."""
+    lines = await run_in_threadpool(siem.export_user_events, user["id"], since[:19], max(1, min(limit, 5000)))
+    return Response("".join(lines), media_type="application/x-ndjson")
 
 
 @app.get("/api/history", tags=["scan"])
